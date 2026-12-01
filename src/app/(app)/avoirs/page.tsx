@@ -5,8 +5,10 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 import { formatEuros, tropPercu } from "@/lib/montants";
 import { AVEC_SOLDE, MODES_PAIEMENT } from "@/services/factures";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function Avoirs({ searchParams }: { searchParams: Promise<{ erreur?: string; ok?: string; factureId?: string }> }) {
+  await exigerUtilisateur();
   const { erreur, ok, factureId } = await searchParams;
   const [avoirs, factures] = await Promise.all([
     db.avoir.findMany({

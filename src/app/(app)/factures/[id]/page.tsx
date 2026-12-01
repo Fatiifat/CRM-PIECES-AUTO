@@ -5,6 +5,7 @@ import { BadgePaiement, LienRetour, Messages, StatusBadge } from "@/components/u
 import { formatDate, formatDateHeure } from "@/lib/format";
 import { formatEuros, resteAPayer, versEurosSaisie } from "@/lib/montants";
 import { detailFacture, MODES_PAIEMENT } from "@/services/factures";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function DetailFacture({
   params,
@@ -13,6 +14,7 @@ export default async function DetailFacture({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ erreur?: string; ok?: string }>;
 }) {
+  await exigerUtilisateur();
   const { id } = await params;
   const { erreur, ok } = await searchParams;
   const f = await detailFacture(id);

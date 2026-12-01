@@ -5,8 +5,10 @@ import { Messages, PageHeader, StatusBadge, Vide } from "@/components/ui";
 import { formatDate, versInputDate } from "@/lib/format";
 import { formatEuros } from "@/lib/montants";
 import { commandesALivrer, livreursDisponibles } from "@/services/commandes";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function ALivrer({ searchParams }: { searchParams: Promise<{ erreur?: string; ok?: string }> }) {
+  await exigerUtilisateur();
   const { erreur, ok } = await searchParams;
   const [commandes, livreurs] = await Promise.all([commandesALivrer(), livreursDisponibles()]);
   const aujourdhui = versInputDate(new Date());

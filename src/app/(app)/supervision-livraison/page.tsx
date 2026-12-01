@@ -3,8 +3,10 @@ import { CheckCircle2, CircleAlert, Map, Truck } from "lucide-react";
 import { Indicateur, PageHeader, StatusBadge, Vide } from "@/components/ui";
 import { formatDate, formatDateHeure, versInputDate } from "@/lib/format";
 import { supervisionLivraisons } from "@/services/commandes";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function Supervision({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+  await exigerUtilisateur();
   const { date } = await searchParams;
   const jour = date ? new Date(`${date}T12:00:00`) : new Date();
   const tournees = await supervisionLivraisons(jour);

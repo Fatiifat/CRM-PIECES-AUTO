@@ -23,6 +23,7 @@ import {
   TRANSITIONS_COMMANDE,
   type StatutCommande,
 } from "@/services/commandes";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function DetailCommande({
   params,
@@ -31,6 +32,7 @@ export default async function DetailCommande({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ erreur?: string; ok?: string }>;
 }) {
+  await exigerUtilisateur();
   const { id } = await params;
   const { erreur, ok } = await searchParams;
   const c = await detailCommande(id);

@@ -3,8 +3,10 @@ import { FormulaireDevis } from "@/components/FormulaireDevis";
 import { LienRetour } from "@/components/ui";
 import { disponible, quantitesReservees } from "@/services/reservations";
 import { detailDevis, STATUTS_OUVERTS, type StatutDevis } from "@/services/devis";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function ModifierDevis({ params }: { params: Promise<{ id: string }> }) {
+  await exigerUtilisateur();
   const { id } = await params;
   const d = await detailDevis(id);
   if (!d) notFound();

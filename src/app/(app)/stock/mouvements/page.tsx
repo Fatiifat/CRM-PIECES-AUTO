@@ -3,12 +3,14 @@ import { OngletsStock } from "@/components/OngletsStock";
 import { Vide } from "@/components/ui";
 import { formatDateHeure } from "@/lib/format";
 import { journalMouvements, LIBELLES_MOUVEMENT } from "@/services/stock";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function JournalMouvements({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string; type?: string }>;
 }) {
+  await exigerUtilisateur();
   const { q, type } = await searchParams;
   const mouvements = await journalMouvements({ q, type });
 

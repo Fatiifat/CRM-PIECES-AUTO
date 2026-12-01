@@ -2,12 +2,14 @@ import { notFound, redirect } from "next/navigation";
 import { creerRetourAction } from "@/app/actions/apres-vente";
 import { Messages, PageHeader } from "@/components/ui";
 import { db } from "@/lib/db";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function NouveauRetour({
   searchParams,
 }: {
   searchParams: Promise<{ commandeId?: string; factureId?: string; erreur?: string }>;
 }) {
+  await exigerUtilisateur();
   const { commandeId, factureId, erreur } = await searchParams;
   if (!commandeId && !factureId) notFound();
   // Un retour porte toujours sur les lignes facturées

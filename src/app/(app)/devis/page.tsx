@@ -11,12 +11,14 @@ import {
   TRANSITIONS,
   type StatutDevis,
 } from "@/services/devis";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function PageDevis({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string; statut?: string; relance?: string }>;
 }) {
+  await exigerUtilisateur();
   const { q, statut, relance } = await searchParams;
   await expirerDevisPerimes();
   const devis = relance === "1" ? await relancesAFaire() : await listerDevis({ q, statut });

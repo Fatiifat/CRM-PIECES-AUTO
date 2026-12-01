@@ -8,7 +8,8 @@ import { prixFournisseursPar, rechercherProduits, trouverParCode } from "@/servi
 
 // Recherche globale (barre du haut) et recherche de produits (formulaire de devis : ?type=produits)
 export async function GET(req: Request) {
-  if (!(await utilisateurCourant())) return NextResponse.json({ erreur: "Non connecté" }, { status: 401 });
+  const u = await utilisateurCourant();
+  if (!u || u.doitChangerMotDePasse) return NextResponse.json({ erreur: "Non connecté" }, { status: 401 });
   const url = new URL(req.url);
   const q = (url.searchParams.get("q") ?? "").trim();
 

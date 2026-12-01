@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { BadgeStock, EnTete, Vide } from "@/components/ui";
 import { formatEuros } from "@/lib/montants";
 import { compterParCategorie, rechercherProduits, TRIS } from "@/services/produits";
+import { exigerUtilisateur } from "@/lib/auth";
 
 type Filtres = { q?: string; alerte?: string; categorie?: string; tri?: string };
 
@@ -14,6 +15,7 @@ function lien(f: Filtres, changement: Partial<Filtres>) {
 }
 
 export default async function PageProduits({ searchParams }: { searchParams: Promise<Filtres> }) {
+  await exigerUtilisateur();
   const f = await searchParams;
   const [produits, compte] = await Promise.all([
     rechercherProduits(f.q, { alerte: f.alerte === "1", categorie: f.categorie, tri: f.tri }),

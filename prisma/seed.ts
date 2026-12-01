@@ -1,16 +1,10 @@
-// Données de démarrage : un compte administrateur + quelques produits et un client de démo.
-import bcrypt from "bcryptjs";
+// Données de démarrage : quelques produits et un client de démo.
+// Aucun compte : l'administrateur choisit le sien au premier démarrage (page /installation).
 import { PrismaClient } from "@prisma/client";
 
 const db = new PrismaClient();
 
 async function main() {
-  await db.utilisateur.upsert({
-    where: { email: "admin@boutique.fr" },
-    update: { role: "ADMIN" },
-    create: { email: "admin@boutique.fr", nom: "Admin", role: "ADMIN", motDePasse: await bcrypt.hash("admin123", 10) },
-  });
-
   if ((await db.produit.count()) === 0) {
     const produits = [
       ["FILT-HU7008Z", "Filtre à huile", "Mann", "A1-1", 450, 990, 12, 4],
@@ -83,7 +77,7 @@ async function main() {
     }
   }
 
-  console.log("Base initialisée. Connexion : admin@boutique.fr / admin123 (à changer).");
+  console.log("Base initialisée. Ouvrez le CRM pour créer le compte administrateur.");
 }
 
 main().finally(() => db.$disconnect());

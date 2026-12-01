@@ -3,10 +3,12 @@ import { Globe, Mail, Phone } from "lucide-react";
 import { Filtres, PageHeader, Vide } from "@/components/ui";
 import { db } from "@/lib/db";
 import { formatDateHeure } from "@/lib/format";
+import { exigerUtilisateur } from "@/lib/auth";
 
 const ICONES_CANAL = { EMAIL: Mail, SITE: Globe, TELEPHONE: Phone } as const;
 
 export default async function Messagerie({ searchParams }: { searchParams: Promise<{ statut?: string }> }) {
+  await exigerUtilisateur();
   const { statut } = await searchParams;
   const [messages, nonLus] = await Promise.all([
     db.message.findMany({

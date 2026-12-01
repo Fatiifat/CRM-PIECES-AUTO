@@ -6,8 +6,10 @@ import { BOUTIQUE } from "@/config/boutique";
 import { db } from "@/lib/db";
 import { formatDate, versInputDate } from "@/lib/format";
 import { bornesJour, tournee } from "@/services/commandes";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function PageCarteTournee({ searchParams }: { searchParams: Promise<{ livreur?: string; date?: string }> }) {
+  await exigerUtilisateur();
   const sp = await searchParams;
   const jour = sp.date ? new Date(`${sp.date}T12:00:00`) : new Date();
   const { debut, fin } = bornesJour(jour);

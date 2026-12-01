@@ -18,6 +18,10 @@ model Utilisateur {
   motDePasse String // hash bcrypt
   role       String   @default("VENDEUR") // ADMIN | VENDEUR
   actif      Boolean  @default(true) // désactivé = ne peut plus se connecter (jamais supprimé : traçabilité)
+  echecs       Int       @default(0) // essais de connexion ratés depuis la dernière réussite
+  bloqueJusqua DateTime? // trop d'essais : connexion refusée jusqu'à cette date
+  versionSession Int     @default(0) // augmentée à chaque changement de mot de passe : ferme les sessions ouvertes
+  doitChangerMotDePasse Boolean @default(false)
   createdAt  DateTime @default(now())
 }
 

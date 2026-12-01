@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 import { formatEuros, resteAPayer, versEurosSaisie } from "@/lib/montants";
 import { AVEC_SOLDE, MODES_PAIEMENT } from "@/services/factures";
+import { exigerUtilisateur } from "@/lib/auth";
 
 // « Caisse » = suivi du statut de paiement des factures (payée / partielle / en attente).
 // Ce n'est pas un logiciel de caisse enregistreuse : pas de fond de caisse ni de mouvements manuels.
@@ -15,6 +16,7 @@ export default async function Caisse({
 }: {
   searchParams: Promise<{ statut?: string; mois?: string; erreur?: string; ok?: string }>;
 }) {
+  await exigerUtilisateur();
   const sp = await searchParams;
   const maintenant = new Date();
   const mois = sp.mois ?? `${maintenant.getFullYear()}-${String(maintenant.getMonth() + 1).padStart(2, "0")}`;

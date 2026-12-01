@@ -6,6 +6,7 @@ import { BadgePaiement, BadgeStatut, EnTete, LienRetour, Messages, Vide } from "
 import { formatDate, formatDateHeure } from "@/lib/format";
 import { formatEuros } from "@/lib/montants";
 import { ficheClient } from "@/services/clients";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function FicheClient({
   params,
@@ -14,6 +15,7 @@ export default async function FicheClient({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ erreur?: string; ok?: string }>;
 }) {
+  await exigerUtilisateur();
   const { id } = await params;
   const { erreur, ok } = await searchParams;
   const c = await ficheClient(id);

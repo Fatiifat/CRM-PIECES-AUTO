@@ -6,10 +6,12 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 import { formatEuros, resteAPayer, versEurosSaisie } from "@/lib/montants";
 import { AVEC_SOLDE, MODES_PAIEMENT } from "@/services/factures";
+import { exigerUtilisateur } from "@/lib/auth";
 
 const JOUR = 24 * 3600 * 1000;
 
 export default async function Regularisation({ searchParams }: { searchParams: Promise<{ erreur?: string; ok?: string }> }) {
+  await exigerUtilisateur();
   const { erreur, ok } = await searchParams;
   const maintenant = new Date();
   const [factures, nonFacturees] = await Promise.all([

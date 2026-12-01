@@ -1,12 +1,14 @@
 import { creerClientAction } from "@/app/actions/clients";
 import { ChampsClient, ChampsVehicule } from "@/components/FormulaireClient";
 import { LienRetour, Messages } from "@/components/ui";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function NouveauClient({
   searchParams,
 }: {
   searchParams: Promise<{ erreur?: string; retour?: string }>;
 }) {
+  await exigerUtilisateur();
   const { erreur, retour } = await searchParams;
   return (
     <div className="max-w-4xl">

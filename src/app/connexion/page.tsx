@@ -1,8 +1,12 @@
+import { redirect } from "next/navigation";
 import { ClipboardList, PackageSearch, ScanLine } from "lucide-react";
 import { connexion } from "@/app/actions/auth";
 import { Logo } from "@/components/Logo";
 import { Messages } from "@/components/ui";
 import { BOUTIQUE } from "@/config/boutique";
+import { installationRequise } from "@/services/utilisateurs";
+
+export const dynamic = "force-dynamic";
 
 const ATOUTS = [
   { icone: ScanLine, texte: "Scan douchette et caméra au comptoir" },
@@ -11,6 +15,7 @@ const ATOUTS = [
 ];
 
 export default async function PageConnexion({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
+  if (await installationRequise()) redirect("/installation");
   const { erreur } = await searchParams;
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">

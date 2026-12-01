@@ -7,12 +7,14 @@ import { formatDate } from "@/lib/format";
 import { formatEuros } from "@/lib/montants";
 import { listerCommandes } from "@/services/commandes";
 import { facturerCommandeAction } from "@/app/actions/commandes";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function PageCommandes({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string; statut?: string; source?: string }>;
 }) {
+  await exigerUtilisateur();
   const { q, statut, source } = await searchParams;
   const [commandes, parStatut] = await Promise.all([
     listerCommandes({ q, statut, source }),

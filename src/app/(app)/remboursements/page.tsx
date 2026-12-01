@@ -5,8 +5,10 @@ import { STATUTS } from "@/config/statuts";
 import { db } from "@/lib/db";
 import { formatDate, formatDateHeure } from "@/lib/format";
 import { formatEuros } from "@/lib/montants";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function Remboursements({ searchParams }: { searchParams: Promise<{ erreur?: string; ok?: string; statut?: string }> }) {
+  await exigerUtilisateur();
   const { erreur, ok, statut } = await searchParams;
   const liste = await db.remboursement.findMany({
     where: statut ? { statut } : {},

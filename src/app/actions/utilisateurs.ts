@@ -1,11 +1,9 @@
 "use server";
 
-import { exigerAdmin, exigerUtilisateur } from "@/lib/auth";
+import { exigerAdmin } from "@/lib/auth";
 import { echec, succes, texte } from "@/lib/actions";
-import { ErreurMetier } from "@/lib/erreurs";
 import {
   changerActif,
-  changerMonMotDePasse,
   changerRole,
   creerUtilisateur,
   reinitialiserMotDePasse,
@@ -39,7 +37,7 @@ export async function reinitialiserMotDePasseAction(id: string, fd: FormData) {
   } catch (e) {
     echec(PAGE, e);
   }
-  succes(PAGE, "Mot de passe réinitialisé.");
+  succes(PAGE, "Mot de passe réinitialisé : il devra être changé à la prochaine connexion.");
 }
 
 export async function changerActifAction(id: string, actif: boolean) {
@@ -60,17 +58,4 @@ export async function changerRoleAction(id: string, role: Role) {
     echec(PAGE, e);
   }
   succes(PAGE, "Rôle modifié.");
-}
-
-export async function changerMonMotDePasseAction(fd: FormData) {
-  const u = await exigerUtilisateur();
-  try {
-    if (fd.get("nouveau") !== fd.get("confirmation")) {
-      throw new ErreurMetier("La confirmation ne correspond pas au nouveau mot de passe.");
-    }
-    await changerMonMotDePasse(u.id, String(fd.get("ancien") ?? ""), String(fd.get("nouveau") ?? ""));
-  } catch (e) {
-    echec(PAGE, e);
-  }
-  succes(PAGE, "Votre mot de passe a été changé.");
 }

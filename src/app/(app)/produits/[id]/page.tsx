@@ -8,6 +8,7 @@ import { formatEuros, versEurosSaisie } from "@/lib/montants";
 import { ficheProduit } from "@/services/produits";
 import { disponible, quantitesReservees } from "@/services/reservations";
 import { LIBELLES_MOUVEMENT } from "@/services/stock";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function FicheProduit({
   params,
@@ -16,6 +17,7 @@ export default async function FicheProduit({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ erreur?: string; ok?: string }>;
 }) {
+  await exigerUtilisateur();
   const { id } = await params;
   const { erreur, ok } = await searchParams;
   const p = await ficheProduit(id);

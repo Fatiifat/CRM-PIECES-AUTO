@@ -3,6 +3,7 @@ import { OngletsStock } from "@/components/OngletsStock";
 import { ScanInventaire } from "@/components/ScanInventaire";
 import { Messages, Vide } from "@/components/ui";
 import { rechercherProduits } from "@/services/produits";
+import { exigerUtilisateur } from "@/lib/auth";
 
 // Inventaire ponctuel : filtrer (ex. une allée), saisir les quantités comptées, valider.
 export default async function Inventaire({
@@ -10,6 +11,7 @@ export default async function Inventaire({
 }: {
   searchParams: Promise<{ q?: string; erreur?: string; ok?: string }>;
 }) {
+  await exigerUtilisateur();
   const { q, erreur, ok } = await searchParams;
   const produits = (await rechercherProduits(q, { limite: 500 })).sort((a, b) =>
     (a.emplacement ?? "~").localeCompare(b.emplacement ?? "~"),

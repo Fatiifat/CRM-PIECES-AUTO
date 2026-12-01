@@ -1,8 +1,10 @@
 import { creerProduitAction } from "@/app/actions/produits";
 import { ChampsProduit } from "@/components/FormulaireProduit";
 import { LienRetour, Messages } from "@/components/ui";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function NouveauProduit({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
+  await exigerUtilisateur();
   const { erreur } = await searchParams;
   return (
     <div className="max-w-4xl">

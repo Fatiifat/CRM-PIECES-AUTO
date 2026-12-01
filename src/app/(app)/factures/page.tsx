@@ -3,12 +3,14 @@ import { BadgePaiement, EnTete, Vide } from "@/components/ui";
 import { formatDate } from "@/lib/format";
 import { formatEuros, resteAPayer } from "@/lib/montants";
 import { LIBELLES_PAIEMENT, listerFactures, totauxFactures } from "@/services/factures";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function PageFactures({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string; paiement?: string }>;
 }) {
+  await exigerUtilisateur();
   const { q, paiement } = await searchParams;
   const filtre = { q, statutPaiement: paiement };
   const [factures, totaux] = await Promise.all([listerFactures(filtre), totauxFactures(filtre)]);

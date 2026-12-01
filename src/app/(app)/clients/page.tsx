@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { EnTete, Recherche, Vide } from "@/components/ui";
 import { rechercherClients } from "@/services/clients";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function PageClients({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  await exigerUtilisateur();
   const { q } = await searchParams;
   const clients = await rechercherClients(q);
   return (

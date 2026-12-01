@@ -7,8 +7,10 @@ import { formatDateHeure } from "@/lib/format";
 import { formatEuros } from "@/lib/montants";
 import { rechercherProduits } from "@/services/produits";
 import { LIBELLES_MOUVEMENT, resumeStock } from "@/services/stock";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function VueStock() {
+  await exigerUtilisateur();
   const [resume, alertes, derniers] = await Promise.all([
     resumeStock(),
     rechercherProduits("", { alerte: true, limite: 50 }),

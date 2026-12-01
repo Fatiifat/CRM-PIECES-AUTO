@@ -5,10 +5,12 @@ import { marquerMessageAction } from "@/app/actions/apres-vente";
 import { PageHeader, StatusBadge } from "@/components/ui";
 import { db } from "@/lib/db";
 import { formatDateHeure } from "@/lib/format";
+import { exigerUtilisateur } from "@/lib/auth";
 
 const CANAUX: Record<string, string> = { EMAIL: "Email", SITE: "Formulaire du site", TELEPHONE: "Téléphone" };
 
 export default async function DetailMessage({ params }: { params: Promise<{ id: string }> }) {
+  await exigerUtilisateur();
   const { id } = await params;
   const m = await db.message.findUnique({
     where: { id },

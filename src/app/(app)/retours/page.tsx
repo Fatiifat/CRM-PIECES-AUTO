@@ -2,8 +2,10 @@ import { DataTable, Filtres, Messages, PageHeader, StatusBadge } from "@/compone
 import { STATUTS } from "@/config/statuts";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function Retours({ searchParams }: { searchParams: Promise<{ statut?: string; ok?: string }> }) {
+  await exigerUtilisateur();
   const { statut, ok } = await searchParams;
   const retours = await db.retour.findMany({
     where: statut ? { statut } : {},

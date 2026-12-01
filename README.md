@@ -7,12 +7,15 @@ CRM de comptoir pour une boutique de pièces auto : clients et véhicules, devis
 ```bash
 npm install            # installe et génère le client Prisma
 npx prisma db push     # crée la base prisma/crm.db
-npm run db:seed        # compte admin + produits de démo
+npm run db:seed        # produits et client de démo
 npm run dev            # http://localhost:3000
 ```
 
-Connexion par défaut : `admin@boutique.fr` / `admin123` — **à changer avant usage réel**.
-Avant la mise en service : renseigner les vraies infos boutique dans `src/config/boutique.ts` (SIRET, TVA, adresse : elles apparaissent sur les devis et factures) et un `AUTH_SECRET` aléatoire dans `.env`.
+Avant `npm install` : copier `.env.example` en `.env` et y mettre un `AUTH_SECRET` généré avec la commande indiquée dans ce fichier (la valeur d'exemple est refusée).
+
+Au premier démarrage, ouvrir le CRM : la page « Premier démarrage » crée le compte administrateur (elle disparaît dès qu'un compte existe).
+Mise à jour d'une installation existante : `npm install` puis `npx prisma db push`.
+Avant la mise en service : renseigner les vraies infos boutique dans `src/config/boutique.ts` (SIRET, TVA, adresse : elles apparaissent sur les devis et factures).
 
 En production sur le PC du comptoir : `npm run build` puis `npm start`.
 
@@ -71,7 +74,7 @@ Barre latérale bleu nuit `#1B2A4A`, entrée active en orange `#F0763A` avec un 
 
 ## Données de démonstration
 
-`npm run db:demo` : 18 commandes, livraisons du jour, retours, avoirs, messages et caisse, toutes fictives. Le script ne fait rien si des commandes existent déjà. Comptes livreurs de démo : `karim@boutique.fr` et `julie@boutique.fr` (`admin123`).
+`npm run db:demo` : 18 commandes, livraisons du jour, retours, avoirs, messages et caisse, toutes fictives. Le script ne fait rien si des commandes existent déjà. Comptes livreurs de démo : `karim@boutique.fr` et `julie@boutique.fr` (mot de passe à définir par un administrateur, dans Utilisateurs). Créer d'abord le compte administrateur.
 
 ## Stock magasin
 
@@ -125,7 +128,7 @@ Menu **Utilisateurs** (bas de la barre latérale) :
 - **Administrateur** : crée les comptes vendeurs, réinitialise un mot de passe oublié, change un rôle, désactive ou réactive un compte.
 - **Vendeur** : accès à tout le CRM. Dans « Mon compte », il peut seulement changer son mot de passe.
 - Les comptes ne sont jamais supprimés : un compte désactivé ne peut plus se connecter (coupure immédiate), mais son nom reste dans l'historique.
-- Sécurités : mot de passe de 8 caractères minimum, impossible de se désactiver soi-même, il reste toujours au moins un administrateur actif.
+- Sécurités : mot de passe de 8 caractères minimum, mots de passe courants refusés ; 5 essais ratés bloquent le compte 15 minutes (une réinitialisation le débloque) ; changer un mot de passe ferme les sessions ouvertes ; impossible de se désactiver soi-même, il reste toujours au moins un administrateur actif.
 
 ## Comptoir
 
@@ -139,7 +142,7 @@ Menu **Utilisateurs** (bas de la barre latérale) :
 npm test
 ```
 
-40 tests sur une base dédiée (`prisma/test.db`) : calculs, clients, comptes utilisateurs, stock, statuts de devis (transitions autorisées et interdites, traçabilité datée, expiration), facturation (décrémentation, quantités cumulées, annulation complète si stock insuffisant, double facturation, numérotation sans trou), paiements.
+Tests sur une base dédiée (`prisma/test.db`) : calculs, clients, comptes utilisateurs, stock, statuts de devis (transitions autorisées et interdites, traçabilité datée, expiration), facturation (décrémentation, quantités cumulées, annulation complète si stock insuffisant, double facturation, numérotation sans trou), paiements.
 
 ## Sauvegarde
 

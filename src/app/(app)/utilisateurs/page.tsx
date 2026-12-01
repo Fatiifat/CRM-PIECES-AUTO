@@ -1,6 +1,6 @@
+import { changerMotDePasse } from "@/app/actions/auth";
 import {
   changerActifAction,
-  changerMonMotDePasseAction,
   changerRoleAction,
   creerUtilisateurAction,
   reinitialiserMotDePasseAction,
@@ -104,7 +104,7 @@ export default async function PageUtilisateurs({
         </>
       )}
 
-      <form action={changerMonMotDePasseAction} className="carte max-w-xl space-y-3">
+      <form action={changerMotDePasse.bind(null, "/utilisateurs")} className="carte max-w-xl space-y-3">
         <h2>Changer mon mot de passe</h2>
         <Champ label="Mot de passe actuel" name="ancien" type="password" required />
         <div className="grid gap-3 sm:grid-cols-2">

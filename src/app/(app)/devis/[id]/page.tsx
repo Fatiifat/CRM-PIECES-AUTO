@@ -12,6 +12,7 @@ import { formatDate, formatDateHeure, versInputDate } from "@/lib/format";
 import { formatEuros, montantLigneHT } from "@/lib/montants";
 import { disponible, quantitesReservees } from "@/services/reservations";
 import { detailDevis, LIBELLES_STATUT, STATUTS_OUVERTS, TRANSITIONS, type StatutDevis } from "@/services/devis";
+import { exigerUtilisateur } from "@/lib/auth";
 
 const STYLE_BOUTON: Partial<Record<StatutDevis, string>> = {
   ACCEPTE: "btn-succes",
@@ -33,6 +34,7 @@ export default async function DetailDevis({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ erreur?: string; ok?: string }>;
 }) {
+  await exigerUtilisateur();
   const { id } = await params;
   const { erreur, ok } = await searchParams;
   const d = await detailDevis(id);

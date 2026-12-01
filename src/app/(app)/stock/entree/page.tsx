@@ -2,6 +2,7 @@ import { entreeRapideAction } from "@/app/actions/produits";
 import { OngletsStock } from "@/components/OngletsStock";
 import { BoutonScanSoumettre } from "@/components/ScannerCamera";
 import { Messages } from "@/components/ui";
+import { exigerUtilisateur } from "@/lib/auth";
 
 // Saisie rapide de réception : référence (ou douchette code-barres) + quantité, Entrée, suivante.
 export default async function EntreeStock({
@@ -9,6 +10,7 @@ export default async function EntreeStock({
 }: {
   searchParams: Promise<{ erreur?: string; ok?: string; motif?: string }>;
 }) {
+  await exigerUtilisateur();
   const { erreur, ok, motif } = await searchParams;
   return (
     <div className="max-w-3xl">

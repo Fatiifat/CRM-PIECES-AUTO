@@ -5,6 +5,7 @@ import { Messages, PageHeader, StatusBadge } from "@/components/ui";
 import { db } from "@/lib/db";
 import { formatDate, formatDateHeure } from "@/lib/format";
 import { formatEuros, versEurosSaisie } from "@/lib/montants";
+import { exigerUtilisateur } from "@/lib/auth";
 
 export default async function DetailRetour({
   params,
@@ -13,6 +14,7 @@ export default async function DetailRetour({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ erreur?: string; ok?: string }>;
 }) {
+  await exigerUtilisateur();
   const { id } = await params;
   const { erreur, ok } = await searchParams;
   const r = await db.retour.findUnique({

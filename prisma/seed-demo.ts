@@ -1,6 +1,7 @@
 // Données de DÉMONSTRATION (fictives) pour voir chaque écran rempli : commandes, livraisons,
 // retours, avoirs, remboursements, messages, caisse. Lancer : npm run db:demo
 // Ne fait rien si des commandes existent déjà (on ne mélange pas avec de vraies données).
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { db } from "../src/lib/db";
 import { changerStatutCommande, creerCommande, planifierLivraison } from "../src/services/commandes";
@@ -16,13 +17,19 @@ const ilYa = (jours: number, heure = 10) => {
 };
 
 async function main() {
+  // Les comptes de démo ne doivent jamais passer pour le premier compte : il faut un administrateur d'abord
+  if ((await db.utilisateur.count({ where: { role: "ADMIN" } })) === 0) {
+    console.log("Créez d'abord le compte administrateur : lancez le CRM et ouvrez-le.");
+    return;
+  }
   if ((await db.commande.count()) > 0) {
     console.log("Des commandes existent déjà : données de démo non ajoutées.");
     return;
   }
 
-  // ---- Comptes vendeurs / livreurs (mot de passe de démo : admin123)
-  const mdp = await bcrypt.hash("admin123", 10);
+  // ---- Comptes vendeurs / livreurs : mot de passe aléatoire inconnu,
+  // un administrateur doit le réinitialiser pour se connecter avec ces comptes
+  const mdp = await bcrypt.hash(randomBytes(24).toString("hex"), 10);
   for (const [email, nom] of [
     ["karim@boutique.fr", "Karim Haddad"],
     ["julie@boutique.fr", "Julie Morel"],
@@ -201,7 +208,7 @@ async function main() {
     });
   }
 
-  console.log(`Données de démonstration ajoutées : ${await db.commande.count()} commandes. Comptes : karim@boutique.fr / julie@boutique.fr (admin123).`);
+  console.log(`Données de démonstration ajoutées : ${await db.commande.count()} commandes. Livreurs : karim@boutique.fr et julie@boutique.fr (mot de passe à définir dans Utilisateurs).`);
 }
 
 main()

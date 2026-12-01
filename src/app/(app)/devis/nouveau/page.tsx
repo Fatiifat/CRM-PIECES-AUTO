@@ -2,6 +2,7 @@ import Link from "next/link";
 import { FormulaireDevis } from "@/components/FormulaireDevis";
 import { LienRetour, Vide } from "@/components/ui";
 import { ficheClient, rechercherClients } from "@/services/clients";
+import { exigerUtilisateur } from "@/lib/auth";
 
 // Étape 1 : choisir le client (ou le créer). Étape 2 : saisir les pièces.
 export default async function NouveauDevis({
@@ -9,6 +10,7 @@ export default async function NouveauDevis({
 }: {
   searchParams: Promise<{ clientId?: string; q?: string }>;
 }) {
+  await exigerUtilisateur();
   const { clientId, q } = await searchParams;
   const client = clientId ? await ficheClient(clientId) : null;
 
