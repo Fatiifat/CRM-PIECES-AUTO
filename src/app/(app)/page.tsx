@@ -3,10 +3,11 @@ import { AlarmClock, BellRing, FileCheck2, FileText, PackageX, Receipt, Shopping
 import { db } from "@/lib/db";
 import { exigerUtilisateur } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
-import { formatEuros } from "@/lib/montants";
+import { formatEuros, resteAPayer } from "@/lib/montants";
 import { BadgeStock, Indicateur, Messages, StatusBadge, TitreCarte, Vide } from "@/components/ui";
 import { STATUTS } from "@/config/statuts";
 import { expirerDevisPerimes, relancesAFaire, STATUTS_OUVERTS } from "@/services/devis";
+import { AVEC_SOLDE } from "@/services/factures";
 import { rechercherProduits } from "@/services/produits";
 
 export default async function TableauDeBord({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
@@ -20,7 +21,7 @@ export default async function TableauDeBord({ searchParams }: { searchParams: Pr
     relancesAFaire(),
     rechercherProduits("", { alerte: true, tri: "stock", limite: 8 }),
     db.devis.findMany({ where: { statut: "ACCEPTE" }, include: { client: true }, orderBy: { updatedAt: "asc" } }),
-    db.facture.findMany({ where: { statutPaiement: { not: "PAYEE" } }, orderBy: { dateEcheance: "asc" } }),
+    db.facture.findMany({ where: { statutPaiement: { not: "PAYEE" } }, include: AVEC_SOLDE, orderBy: { dateEcheance: "asc" } }),
     db.devis.count({ where: { statut: { in: STATUTS_OUVERTS } } }),
     db.facture.findMany({ where: { dateEmission: { gte: debutMois } }, select: { totalTTC: true } }),
   ]);
@@ -36,7 +37,7 @@ export default async function TableauDeBord({ searchParams }: { searchParams: Pr
   const livraisonsTerminees = (nbLivr.LIVREE ?? 0) + (nbLivr.ECHEC_LIVRAISON ?? 0);
   const tauxReussite = livraisonsTerminees ? Math.round(((nbLivr.LIVREE ?? 0) / livraisonsTerminees) * 100) : null;
   const totalSource = parSource.reduce((s, x) => s + x._count, 0);
-  const resteDu = impayees.reduce((s, f) => s + f.totalTTC - f.montantPaye, 0);
+  const resteDu = impayees.reduce((s, f) => s + resteAPayer(f), 0);
   const caMois = facturesMois.reduce((s, f) => s + f.totalTTC, 0);
   const enRetard = impayees.filter((f) => f.dateEcheance < maintenant).length;
 
@@ -230,7 +231,7 @@ export default async function TableauDeBord({ searchParams }: { searchParams: Pr
                           {f.numero} · {retard ? "en retard depuis le" : "échéance"} {formatDate(f.dateEcheance)}
                         </span>
                       </span>
-                      <span className="shrink-0 text-sm font-semibold tabular-nums">{formatEuros(f.totalTTC - f.montantPaye)}</span>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums">{formatEuros(resteAPayer(f))}</span>
                     </Link>
                   </li>
                 );

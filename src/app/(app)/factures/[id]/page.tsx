@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { paiementAction } from "@/app/actions/factures";
 import { BadgePaiement, LienRetour, Messages, StatusBadge } from "@/components/ui";
 import { formatDate, formatDateHeure } from "@/lib/format";
-import { formatEuros, versEurosSaisie } from "@/lib/montants";
+import { formatEuros, resteAPayer, versEurosSaisie } from "@/lib/montants";
 import { detailFacture, MODES_PAIEMENT } from "@/services/factures";
 
 export default async function DetailFacture({
@@ -17,7 +17,8 @@ export default async function DetailFacture({
   const { erreur, ok } = await searchParams;
   const f = await detailFacture(id);
   if (!f) notFound();
-  const reste = f.totalTTC - f.montantPaye;
+  const reste = resteAPayer(f);
+  const totalAvoirs = f.avoirs.reduce((s, a) => s + a.montantTTC, 0);
 
   return (
     <div className="space-y-6">
@@ -111,6 +112,12 @@ export default async function DetailFacture({
               <dt>Déjà payé</dt>
               <dd>{formatEuros(f.montantPaye)}</dd>
             </div>
+            {totalAvoirs > 0 && (
+              <div className="flex justify-between">
+                <dt>Avoirs</dt>
+                <dd>{formatEuros(totalAvoirs)}</dd>
+              </div>
+            )}
             <div className="flex justify-between font-bold">
               <dt>Reste à payer</dt>
               <dd>{formatEuros(reste)}</dd>

@@ -246,16 +246,34 @@ export async function relierLigne(ligneId: string, code: string) {
 
 // ---------- Statuts ----------
 
+/** Une commande facturée ne s'annule qu'une fois toutes ses pièces revenues et sa facture entièrement créditée. */
+function annulableApresFacture(f: {
+  totalTTC: number;
+  lignes: { quantite: number }[];
+  avoirs: { montantTTC: number }[];
+  retours: { statut: string; lignes: { quantite: number }[] }[];
+}) {
+  const total = (l: { quantite: number }[]) => l.reduce((s, x) => s + x.quantite, 0);
+  const rendu = f.retours.filter((r) => r.statut === "RECU").reduce((s, r) => s + total(r.lignes), 0);
+  return rendu >= total(f.lignes) && f.avoirs.reduce((s, a) => s + a.montantTTC, 0) >= f.totalTTC;
+}
+
 export async function changerStatutCommande(
   id: string,
   nouveau: StatutCommande,
   opts: { motif?: string | null; date?: Date } = {},
 ) {
-  const c = await db.commande.findUnique({ where: { id } });
+  const c = await db.commande.findUnique({
+    where: { id },
+    include: { facture: { include: { lignes: true, avoirs: true, retours: { include: { lignes: true } } } } },
+  });
   if (!c) throw new ErreurMetier("Commande introuvable.");
   const ancien = c.statut as StatutCommande;
   if (!(TRANSITIONS_COMMANDE[ancien] ?? []).includes(nouveau)) {
     throw new ErreurMetier(`Passage impossible : ${libelleStatut("commande", ancien)} → ${libelleStatut("commande", nouveau)}.`);
+  }
+  if (nouveau === "ANNULEE" && c.facture && !annulableApresFacture(c.facture)) {
+    throw new ErreurMetier(`Commande facturée (${c.facture.numero}) : réceptionnez le retour de toutes les pièces et émettez un avoir total avant d'annuler.`);
   }
   if (nouveau === "EN_LIVRAISON" && !c.livreur) {
     throw new ErreurMetier("Planifiez d'abord la livraison (livreur et date) depuis « À livrer ».");

@@ -36,6 +36,29 @@ export function recapTva(lignes: LigneMontant[]) {
   return [...parTaux.entries()].map(([taux, v]) => ({ taux, ...v }));
 }
 
+/** Facture avec ses avoirs et leurs remboursements (voir AVEC_SOLDE). */
+export type FacturePourSolde = {
+  totalTTC: number;
+  montantPaye: number;
+  avoirs: { montantTTC: number; remboursements: { montant: number }[] }[];
+};
+
+/** Solde = (total - avoirs) - (payé - remboursé, prévu compris). Négatif = argent à rendre au client. */
+export function soldeFacture(f: FacturePourSolde): number {
+  const avoirs = f.avoirs.reduce((s, a) => s + a.montantTTC, 0);
+  const rembourse = f.avoirs.reduce((s, a) => s + a.remboursements.reduce((t, r) => t + r.montant, 0), 0);
+  return f.totalTTC - avoirs - (f.montantPaye - rembourse);
+}
+
+export function resteAPayer(f: FacturePourSolde): number {
+  return Math.max(0, soldeFacture(f));
+}
+
+/** Argent encaissé en trop, donc remboursable au client. */
+export function tropPercu(f: FacturePourSolde): number {
+  return Math.max(0, -soldeFacture(f));
+}
+
 export function formatEuros(centimes: number): string {
   return (centimes / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 }

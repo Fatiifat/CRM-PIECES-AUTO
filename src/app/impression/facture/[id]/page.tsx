@@ -3,7 +3,7 @@ import { DocumentImprime } from "@/components/DocumentImprime";
 import { BOUTIQUE } from "@/config/boutique";
 import { exigerUtilisateur } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
-import { formatEuros } from "@/lib/montants";
+import { formatEuros, resteAPayer } from "@/lib/montants";
 import { detailFacture } from "@/services/factures";
 
 export default async function ImpressionFacture({ params }: { params: Promise<{ id: string }> }) {
@@ -14,8 +14,10 @@ export default async function ImpressionFacture({ params }: { params: Promise<{ 
   const v = f.devis?.vehicule ?? f.commande?.vehicule;
   const paiement =
     f.statutPaiement === "PAYEE"
-      ? `Facture acquittée le ${formatDate(f.datePaiement)} (${f.modePaiement}).`
-      : `Reste à payer : ${formatEuros(f.totalTTC - f.montantPaye)} avant le ${formatDate(f.dateEcheance)}.`;
+      ? f.datePaiement
+        ? `Facture acquittée le ${formatDate(f.datePaiement)} (${f.modePaiement}).`
+        : "Facture soldée par avoir."
+      : `Reste à payer : ${formatEuros(resteAPayer(f))} avant le ${formatDate(f.dateEcheance)}.`;
 
   return (
     <DocumentImprime

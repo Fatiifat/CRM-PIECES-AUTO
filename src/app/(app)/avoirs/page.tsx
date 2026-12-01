@@ -3,14 +3,14 @@ import { creerAvoirAction, creerRemboursementAction } from "@/app/actions/apres-
 import { Messages, PageHeader, StatusBadge, TitreCarte, Vide } from "@/components/ui";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
-import { formatEuros } from "@/lib/montants";
-import { MODES_PAIEMENT } from "@/services/factures";
+import { formatEuros, tropPercu } from "@/lib/montants";
+import { AVEC_SOLDE, MODES_PAIEMENT } from "@/services/factures";
 
 export default async function Avoirs({ searchParams }: { searchParams: Promise<{ erreur?: string; ok?: string; factureId?: string }> }) {
   const { erreur, ok, factureId } = await searchParams;
   const [avoirs, factures] = await Promise.all([
     db.avoir.findMany({
-      include: { client: true, facture: { select: { id: true, numero: true } }, retour: { select: { id: true, numero: true } }, remboursements: true },
+      include: { client: true, facture: { include: AVEC_SOLDE }, retour: { select: { id: true, numero: true } }, remboursements: true },
       orderBy: { createdAt: "desc" },
       take: 200,
     }),
@@ -42,6 +42,7 @@ export default async function Avoirs({ searchParams }: { searchParams: Promise<{
               <tbody>
                 {avoirs.map((a) => {
                   const prevu = a.remboursements.reduce((s, r) => s + r.montant, 0);
+                  const remboursable = a.facture ? Math.min(a.montantTTC - prevu, tropPercu(a.facture)) : 0;
                   return (
                     <tr key={a.id}>
                       <td className="font-mono font-semibold">{a.numero}</td>
@@ -67,7 +68,7 @@ export default async function Avoirs({ searchParams }: { searchParams: Promise<{
                         <StatusBadge famille="avoir" statut={a.statut} />
                       </td>
                       <td>
-                        {prevu < a.montantTTC ? (
+                        {remboursable > 0 ? (
                           <form action={creerRemboursementAction.bind(null, a.id)} className="flex gap-1.5">
                             <select name="mode" className="input h-8 w-auto" aria-label="Mode">
                               {MODES_PAIEMENT.map((m) => (
@@ -76,6 +77,8 @@ export default async function Avoirs({ searchParams }: { searchParams: Promise<{
                             </select>
                             <button className="btn-secondaire h-8 px-3 text-xs">Rembourser</button>
                           </form>
+                        ) : prevu === 0 ? (
+                          <span className="text-xs text-slate-500">{a.facture ? "Déduit de la facture" : "Sans facture"}</span>
                         ) : (
                           <Link href="/remboursements" className="text-xs text-slate-500 hover:text-accent">
                             Voir le remboursement

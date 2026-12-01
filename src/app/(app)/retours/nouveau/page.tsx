@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { creerRetourAction } from "@/app/actions/apres-vente";
 import { Messages, PageHeader } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -9,12 +9,16 @@ export default async function NouveauRetour({
   searchParams: Promise<{ commandeId?: string; factureId?: string; erreur?: string }>;
 }) {
   const { commandeId, factureId, erreur } = await searchParams;
-  const origine = commandeId
-    ? await db.commande.findUnique({ where: { id: commandeId }, include: { lignes: true, client: true } })
-    : factureId
-      ? await db.facture.findUnique({ where: { id: factureId }, include: { lignes: true, client: true } })
-      : null;
-  if (!origine) notFound();
+  if (!commandeId && !factureId) notFound();
+  // Un retour porte toujours sur les lignes facturées
+  const origine = await db.facture.findUnique({
+    where: commandeId ? { commandeId } : { id: factureId! },
+    include: { lignes: true, client: true },
+  });
+  if (!origine) {
+    if (!commandeId) notFound();
+    redirect(`/commandes/${commandeId}?erreur=${encodeURIComponent("Facturez la commande avant d'enregistrer un retour.")}`);
+  }
 
   return (
     <div className="max-w-3xl">
@@ -44,7 +48,7 @@ export default async function NouveauRetour({
                   <td>{l.designation}</td>
                   <td className="text-right">{l.quantite}</td>
                   <td>
-                    <input type="number" name={`q:${l.reference}`} min={0} max={l.quantite} defaultValue={0} className="input h-9" />
+                    <input type="number" name={`q:${l.id}`} min={0} max={l.quantite} defaultValue={0} className="input h-9" />
                   </td>
                 </tr>
               ))}

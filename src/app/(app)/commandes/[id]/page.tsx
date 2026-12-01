@@ -289,7 +289,7 @@ export default async function DetailCommande({
               </p>
             ))}
             <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-              {c.statut !== "ANNULEE" && (
+              {c.facture && c.statut !== "ANNULEE" && (
                 <Link href={`/retours/nouveau?commandeId=${c.id}`} className="btn-secondaire h-9">
                   <RotateCcw className="h-4 w-4" /> Créer un retour
                 </Link>

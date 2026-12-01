@@ -5,8 +5,8 @@ import { Filtres, Indicateur, Messages, PageHeader, StatusBadge, Vide } from "@/
 import { STATUTS } from "@/config/statuts";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
-import { formatEuros, versEurosSaisie } from "@/lib/montants";
-import { MODES_PAIEMENT } from "@/services/factures";
+import { formatEuros, resteAPayer, versEurosSaisie } from "@/lib/montants";
+import { AVEC_SOLDE, MODES_PAIEMENT } from "@/services/factures";
 
 // « Caisse » = suivi du statut de paiement des factures (payée / partielle / en attente).
 // Ce n'est pas un logiciel de caisse enregistreuse : pas de fond de caisse ni de mouvements manuels.
@@ -24,11 +24,12 @@ export default async function Caisse({
 
   const duMois = await db.facture.findMany({
     where: { dateEmission: { gte: debut, lt: fin } },
+    include: AVEC_SOLDE,
     orderBy: { numero: "desc" },
   });
   const factures = sp.statut ? duMois.filter((f) => f.statutPaiement === sp.statut) : duMois;
   const encaisse = duMois.reduce((s, f) => s + f.montantPaye, 0);
-  const enAttente = duMois.reduce((s, f) => s + f.totalTTC - f.montantPaye, 0);
+  const enAttente = duMois.reduce((s, f) => s + resteAPayer(f), 0);
   const enRetard = duMois.filter((f) => f.statutPaiement !== "PAYEE" && f.dateEcheance < maintenant);
   const nb = (st: string) => duMois.filter((f) => f.statutPaiement === st).length;
   const base = `/caisse?mois=${mois}`;
@@ -87,7 +88,7 @@ export default async function Caisse({
             </thead>
             <tbody>
               {factures.map((f) => {
-                const reste = f.totalTTC - f.montantPaye;
+                const reste = resteAPayer(f);
                 const retard = reste > 0 && f.dateEcheance < maintenant;
                 return (
                   <tr key={f.id}>

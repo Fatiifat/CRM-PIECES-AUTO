@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BadgePaiement, EnTete, Vide } from "@/components/ui";
 import { formatDate } from "@/lib/format";
-import { formatEuros } from "@/lib/montants";
+import { formatEuros, resteAPayer } from "@/lib/montants";
 import { LIBELLES_PAIEMENT, listerFactures } from "@/services/factures";
 
 export default async function PageFactures({
@@ -12,7 +12,7 @@ export default async function PageFactures({
   const { q, paiement } = await searchParams;
   const factures = await listerFactures({ q, statutPaiement: paiement });
   const total = factures.reduce((s, f) => s + f.totalTTC, 0);
-  const reste = factures.reduce((s, f) => s + f.totalTTC - f.montantPaye, 0);
+  const reste = factures.reduce((s, f) => s + resteAPayer(f), 0);
 
   return (
     <div>
@@ -59,7 +59,7 @@ export default async function PageFactures({
                   <td>{formatDate(f.dateEmission)}</td>
                   <td>{f.clientNom}</td>
                   <td className="text-right">{formatEuros(f.totalTTC)}</td>
-                  <td className="text-right">{formatEuros(f.totalTTC - f.montantPaye)}</td>
+                  <td className="text-right">{formatEuros(resteAPayer(f))}</td>
                   <td className={f.statutPaiement !== "PAYEE" && f.dateEcheance < new Date() ? "text-red-700" : ""}>
                     {formatDate(f.dateEcheance)}
                   </td>

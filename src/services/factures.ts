@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ErreurMetier } from "@/lib/erreurs";
 import { ajouterJours } from "@/lib/format";
-import { montantLigneHT } from "@/lib/montants";
+import { montantLigneHT, resteAPayer, soldeFacture } from "@/lib/montants";
 import { BOUTIQUE } from "@/config/boutique";
 import { libelles } from "@/config/statuts";
 import { prochainNumero } from "./numerotation";
@@ -153,6 +153,18 @@ export async function facturerCommande(commandeId: string, opts: { utilisateur?:
   });
 }
 
+/** À inclure dans toute requête qui affiche un reste à payer (voir resteAPayer). */
+export const AVEC_SOLDE = {
+  avoirs: { select: { montantTTC: true, remboursements: { select: { montant: true } } } },
+} satisfies Prisma.FactureInclude;
+
+/** Recalcule le statut de paiement (après un paiement ou un avoir). Une facture soldée par avoir est « payée ». */
+export async function actualiserStatutPaiement(tx: Prisma.TransactionClient, factureId: string) {
+  const f = await tx.facture.findUniqueOrThrow({ where: { id: factureId }, include: AVEC_SOLDE });
+  const statutPaiement = soldeFacture(f) <= 0 ? "PAYEE" : f.montantPaye > 0 ? "PARTIELLE" : "NON_PAYEE";
+  return tx.facture.update({ where: { id: factureId }, data: { statutPaiement } });
+}
+
 /** Enregistre un paiement (total ou partiel) et l'inscrit au journal de caisse. */
 export async function enregistrerPaiement(
   factureId: string,
@@ -162,12 +174,11 @@ export async function enregistrerPaiement(
   if (!p.mode) throw new ErreurMetier("Indiquez le mode de paiement.");
   const date = p.date ?? new Date();
   return db.$transaction(async (tx) => {
-    const f = await tx.facture.findUnique({ where: { id: factureId } });
+    const f = await tx.facture.findUnique({ where: { id: factureId }, include: AVEC_SOLDE });
     if (!f) throw new ErreurMetier("Facture introuvable.");
-    const reste = f.totalTTC - f.montantPaye;
+    const reste = resteAPayer(f);
     if (reste <= 0) throw new ErreurMetier("Cette facture est déjà entièrement payée.");
     if (p.montant > reste) throw new ErreurMetier("Le montant dépasse le reste à payer.");
-    const montantPaye = f.montantPaye + p.montant;
     await tx.mouvementCaisse.create({
       data: {
         date,
@@ -179,15 +190,11 @@ export async function enregistrerPaiement(
         utilisateur: p.utilisateur,
       },
     });
-    return tx.facture.update({
+    await tx.facture.update({
       where: { id: factureId },
-      data: {
-        montantPaye,
-        statutPaiement: montantPaye >= f.totalTTC ? "PAYEE" : "PARTIELLE",
-        modePaiement: p.mode,
-        datePaiement: date,
-      },
+      data: { montantPaye: f.montantPaye + p.montant, modePaiement: p.mode, datePaiement: date },
     });
+    return actualiserStatutPaiement(tx, factureId);
   });
 }
 
@@ -198,6 +205,7 @@ export async function listerFactures(filtre: { statutPaiement?: string; q?: stri
       ...(filtre.statutPaiement ? { statutPaiement: filtre.statutPaiement } : {}),
       ...(t ? { OR: [{ numero: { contains: t.toUpperCase() } }, { clientNom: { contains: t } }] } : {}),
     },
+    include: AVEC_SOLDE,
     orderBy: { numero: "desc" },
     take: 200,
   });
@@ -211,7 +219,7 @@ export async function detailFacture(id: string) {
       client: true,
       devis: { include: { vehicule: true } },
       commande: { include: { vehicule: true } },
-      avoirs: true,
+      avoirs: { include: { remboursements: true } },
       retours: true,
     },
   });

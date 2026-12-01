@@ -4,8 +4,8 @@ import { paiementAction } from "@/app/actions/factures";
 import { Indicateur, Messages, PageHeader, StatusBadge, TitreCarte, Vide } from "@/components/ui";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
-import { formatEuros, versEurosSaisie } from "@/lib/montants";
-import { MODES_PAIEMENT } from "@/services/factures";
+import { formatEuros, resteAPayer, versEurosSaisie } from "@/lib/montants";
+import { AVEC_SOLDE, MODES_PAIEMENT } from "@/services/factures";
 
 const JOUR = 24 * 3600 * 1000;
 
@@ -13,7 +13,7 @@ export default async function Regularisation({ searchParams }: { searchParams: P
   const { erreur, ok } = await searchParams;
   const maintenant = new Date();
   const [factures, nonFacturees] = await Promise.all([
-    db.facture.findMany({ where: { statutPaiement: { not: "PAYEE" } }, orderBy: { dateEcheance: "asc" } }),
+    db.facture.findMany({ where: { statutPaiement: { not: "PAYEE" } }, include: AVEC_SOLDE, orderBy: { dateEcheance: "asc" } }),
     db.commande.findMany({
       where: { statut: { in: ["LIVREE", "RETIREE"] }, facture: null },
       include: { client: true },
@@ -21,8 +21,8 @@ export default async function Regularisation({ searchParams }: { searchParams: P
     }),
   ]);
   const enRetard = factures.filter((f) => f.dateEcheance < maintenant);
-  const resteTotal = factures.reduce((s, f) => s + f.totalTTC - f.montantPaye, 0);
-  const resteRetard = enRetard.reduce((s, f) => s + f.totalTTC - f.montantPaye, 0);
+  const resteTotal = factures.reduce((s, f) => s + resteAPayer(f), 0);
+  const resteRetard = enRetard.reduce((s, f) => s + resteAPayer(f), 0);
 
   return (
     <div>
@@ -56,7 +56,7 @@ export default async function Regularisation({ searchParams }: { searchParams: P
             </thead>
             <tbody>
               {factures.map((f) => {
-                const reste = f.totalTTC - f.montantPaye;
+                const reste = resteAPayer(f);
                 const retard = f.dateEcheance < maintenant ? Math.floor((maintenant.getTime() - f.dateEcheance.getTime()) / JOUR) : 0;
                 return (
                   <tr key={f.id}>
