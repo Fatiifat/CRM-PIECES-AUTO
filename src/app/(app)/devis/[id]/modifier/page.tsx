@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { FormulaireDevis } from "@/components/FormulaireDevis";
 import { LienRetour } from "@/components/ui";
+import { disponible, quantitesReservees } from "@/services/reservations";
 import { detailDevis, STATUTS_OUVERTS, type StatutDevis } from "@/services/devis";
 
 export default async function ModifierDevis({ params }: { params: Promise<{ id: string }> }) {
@@ -10,6 +11,7 @@ export default async function ModifierDevis({ params }: { params: Promise<{ id: 
   if (!STATUTS_OUVERTS.includes(d.statut as StatutDevis)) {
     redirect(`/devis/${id}?erreur=${encodeURIComponent("Ce devis ne peut plus être modifié.")}`);
   }
+  const reserve = await quantitesReservees(d.lignes.flatMap((l) => l.produitId ?? []));
   return (
     <div>
       <LienRetour href={`/devis/${id}`}>Retour au devis</LienRetour>
@@ -28,7 +30,7 @@ export default async function ModifierDevis({ params }: { params: Promise<{ id: 
           produitId: l.produitId,
           reference: l.reference,
           designation: l.designation,
-          stock: l.produit?.stock ?? 0,
+          stock: l.produit ? disponible(l.produit.stock, reserve[l.produit.id]) : 0,
           prixFournisseurs: Object.fromEntries((l.produit?.prixFournisseurs ?? []).map((x) => [x.fournisseur, x.prixAchatHT])),
           quantite: l.quantite,
           prixUnitaireHT: l.prixUnitaireHT,

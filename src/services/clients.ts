@@ -96,7 +96,13 @@ export async function ajouterVehicule(clientId: string, v: DonneesVehicule) {
   });
 }
 
+/** Un véhicule cité sur un devis ou une commande est conservé : il fait partie de l'historique. */
 export async function supprimerVehicule(id: string) {
+  const v = await db.vehicule.findUnique({ where: { id }, include: { _count: { select: { devis: true, commandes: true } } } });
+  if (!v) throw new ErreurMetier("Véhicule introuvable.");
+  if (v._count.devis + v._count.commandes > 0) {
+    throw new ErreurMetier("Ce véhicule figure sur un devis ou une commande : il ne peut pas être supprimé.");
+  }
   return db.vehicule.delete({ where: { id } });
 }
 
@@ -108,10 +114,22 @@ function formeAvecTirets(t: string): string {
     .replace(/([A-Z])(?=\d)|(\d)(?=[A-Z])/g, "$1$2-");
 }
 
+/** Clients dont le téléphone contient ces chiffres, quels que soient les séparateurs (espaces, points, tirets…). */
+async function idsParTelephone(q: string): Promise<string[]> {
+  if (!/^[\d\s.\-/+()]+$/.test(q)) return [];
+  const chiffres = q.replace(/\D/g, "");
+  if (chiffres.length < 2) return [];
+  const lignes = await db.$queryRaw<{ id: string }[]>`SELECT id FROM Client
+    WHERE replace(replace(replace(replace(replace(replace(telephone, ' ', ''), '.', ''), '-', ''), '/', ''), '(', ''), ')', '')
+    LIKE ${"%" + chiffres + "%"} LIMIT 200`;
+  return lignes.map((l) => l.id);
+}
+
 /** Recherche par nom, entreprise, téléphone, email ou immatriculation. */
 export async function rechercherClients(q = "", limite = 50) {
   const t = q.trim();
   const immat = formeAvecTirets(t);
+  const parTelephone = await idsParTelephone(t);
   return db.client.findMany({
     where: t
       ? {
@@ -123,6 +141,7 @@ export async function rechercherClients(q = "", limite = 50) {
             { entreprise: { contains: t.toLocaleUpperCase("fr-FR") } },
             { telephone: { contains: t.replace(/\s/g, "") } },
             { telephone: { contains: t } },
+            { id: { in: parTelephone } },
             { email: { contains: t } },
             { vehicules: { some: { immatriculation: { contains: immat } } } },
             { vehicules: { some: { immatriculation: { contains: t.toUpperCase() } } } },

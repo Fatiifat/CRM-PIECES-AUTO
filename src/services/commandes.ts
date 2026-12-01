@@ -8,6 +8,7 @@ import { libelleStatut, provenanceValide } from "@/config/statuts";
 import { prochainNumero } from "./numerotation";
 import { trouverParCode } from "./produits";
 import { appliquerTransition } from "./devis";
+import { disponible, quantitesReservees } from "./reservations";
 
 type Tx = Prisma.TransactionClient;
 
@@ -246,6 +247,20 @@ export async function relierLigne(ligneId: string, code: string) {
 
 // ---------- Statuts ----------
 
+/** Commande annulée : le devis d'origine retrouve son statut précédent (tracé) et peut être repassé en commande. */
+async function libererDevis(tx: Tx, devisId: string, numero: string, date: Date) {
+  const devis = await tx.devis.findUnique({
+    where: { id: devisId },
+    include: { historique: { where: { nouveau: "COMMANDE" }, orderBy: { date: "desc" }, take: 1 } },
+  });
+  if (devis?.statut !== "COMMANDE") return;
+  const statut = devis.historique[0]?.ancien ?? "ACCEPTE";
+  await tx.historiqueStatut.create({
+    data: { devisId, ancien: "COMMANDE", nouveau: statut, commentaire: `Commande ${numero} annulée`, utilisateur: "Système", date },
+  });
+  await tx.devis.update({ where: { id: devisId }, data: { statut } });
+}
+
 /** Une commande facturée ne s'annule qu'une fois toutes ses pièces revenues et sa facture entièrement créditée. */
 function annulableApresFacture(f: {
   totalTTC: number;
@@ -283,14 +298,18 @@ export async function changerStatutCommande(
   }
   if (nouveau === "ECHEC_LIVRAISON" && !opts.motif?.trim()) throw new ErreurMetier("Indiquez le motif de l'échec.");
   const date = opts.date ?? new Date();
-  return db.commande.update({
-    where: { id },
-    data: {
-      statut: nouveau,
-      ...(nouveau === "EN_PREPARATION" ? { dateEnvoiPreparation: date } : {}),
-      ...(nouveau === "LIVREE" || nouveau === "RETIREE" ? { dateLivraison: date, motifEchec: null } : {}),
-      ...(nouveau === "ECHEC_LIVRAISON" ? { motifEchec: opts.motif!.trim() } : {}),
-    },
+  return db.$transaction(async (tx) => {
+    if (nouveau === "ANNULEE" && c.devisId) await libererDevis(tx, c.devisId, c.numero, date);
+    return tx.commande.update({
+      where: { id },
+      data: {
+        statut: nouveau,
+        ...(nouveau === "ANNULEE" ? { devisId: null } : {}),
+        ...(nouveau === "EN_PREPARATION" ? { dateEnvoiPreparation: date } : {}),
+        ...(nouveau === "LIVREE" || nouveau === "RETIREE" ? { dateLivraison: date, motifEchec: null } : {}),
+        ...(nouveau === "ECHEC_LIVRAISON" ? { motifEchec: opts.motif!.trim() } : {}),
+      },
+    });
   });
 }
 
@@ -329,7 +348,7 @@ export type Alerte = { niveau: "attention" | "erreur"; texte: string };
 
 type CommandePourAlertes = Prisma.CommandeGetPayload<{
   include: { lignes: { include: { produit: true } }; dupliqueDe: { select: { numero: true } }; facture: { select: { id: true } } };
-}>;
+}> & { reservees?: Record<string, number> }; // réservé avant cette commande, par produit
 
 /** Alertes affichées sur la commande (encadrés orange). Calculées à la volée, sauf le doublon (mémorisé). */
 export function alertesCommande(c: CommandePourAlertes): Alerte[] {
@@ -347,7 +366,7 @@ export function alertesCommande(c: CommandePourAlertes): Alerte[] {
     const besoins = new Map<string, { ref: string; stock: number; qte: number }>();
     for (const l of c.lignes) {
       if (!l.produit || l.provenance !== "STOCK") continue; // pièce fournisseur : pas prise sur le stock
-      const b = besoins.get(l.produit.id) ?? { ref: l.produit.reference, stock: l.produit.stock, qte: 0 };
+      const b = besoins.get(l.produit.id) ?? { ref: l.produit.reference, stock: disponible(l.produit.stock, c.reservees?.[l.produit.id]), qte: 0 };
       b.qte += l.quantite;
       besoins.set(l.produit.id, b);
     }
@@ -392,7 +411,7 @@ export async function listerCommandes(filtre: { statut?: string; source?: string
 }
 
 export async function detailCommande(id: string) {
-  return db.commande.findUnique({
+  const c = await db.commande.findUnique({
     where: { id },
     include: {
       client: true,
@@ -407,6 +426,9 @@ export async function detailCommande(id: string) {
       messages: { select: { id: true, sujet: true, lu: true, date: true }, orderBy: { date: "desc" } },
     },
   });
+  if (!c) return null;
+  const ids = c.lignes.flatMap((l) => (l.produitId && l.provenance === "STOCK" ? [l.produitId] : []));
+  return { ...c, reservees: await quantitesReservees(ids, c) };
 }
 
 /** Commandes à livrer (préparation, prêtes ou en échec), pas encore en tournée. */

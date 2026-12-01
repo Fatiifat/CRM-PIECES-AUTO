@@ -35,13 +35,15 @@ export function normaliserCode(code?: string | null): string | null {
 }
 
 function nettoyerProduit(d: DonneesProduit) {
-  const reference = d.reference?.trim().toUpperCase();
+  const reference = d.reference?.trim().replace(/\s+/g, " ").toUpperCase();
   const designation = d.designation?.trim();
   if (!reference) throw new ErreurMetier("La référence est obligatoire.");
   if (!designation) throw new ErreurMetier("La désignation est obligatoire.");
   if (d.prixVenteHT < 0 || d.prixAchatHT < 0) throw new ErreurMetier("Prix invalide.");
   const seuil = d.seuilAlerte ?? 0;
   if (!Number.isInteger(seuil) || seuil < 0) throw new ErreurMetier("Seuil d'alerte invalide.");
+  const tauxTva = d.tauxTva ?? 20;
+  if (!(tauxTva >= 0 && tauxTva <= 100)) throw new ErreurMetier("Taux de TVA invalide (entre 0 et 100).");
   const categorie = d.categorie?.trim() || null;
   if (categorie && !(CATEGORIES as readonly string[]).includes(categorie)) {
     throw new ErreurMetier(`Famille inconnue : ${categorie}.`);
@@ -56,7 +58,7 @@ function nettoyerProduit(d: DonneesProduit) {
     emplacement: d.emplacement?.trim().toUpperCase() || null,
     prixAchatHT: d.prixAchatHT,
     prixVenteHT: d.prixVenteHT,
-    tauxTva: d.tauxTva ?? 20,
+    tauxTva,
     seuilAlerte: seuil,
   };
 }
@@ -77,6 +79,7 @@ async function verifierUnicite(data: { reference: string; codeBarre: string | nu
 /** Crée un produit. Un stock initial éventuel passe par une entrée (tracée dans le journal). */
 export async function creerProduit(d: DonneesProduit, stockInitial = 0, utilisateur?: string) {
   const data = nettoyerProduit(d);
+  if (!Number.isInteger(stockInitial) || stockInitial < 0) throw new ErreurMetier("Stock initial invalide.");
   await verifierUnicite(data);
   return db.$transaction(async (tx) => {
     const p = await tx.produit.create({ data });
@@ -108,8 +111,11 @@ export async function modifierProduit(id: string, d: DonneesProduit) {
 export async function trouverParCode(code: string) {
   const c = normaliserCode(code);
   if (!c) return null;
+  // Une référence peut contenir des espaces (« AB 123 ») : on essaie d'abord la saisie telle quelle.
+  const saisie = code.trim().replace(/\s+/g, " ").toUpperCase();
   return (
     (await db.produit.findUnique({ where: { codeBarre: c } })) ??
+    (await db.produit.findUnique({ where: { reference: saisie } })) ??
     (await db.produit.findUnique({ where: { reference: c } }))
   );
 }

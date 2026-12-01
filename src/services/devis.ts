@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ErreurMetier } from "@/lib/erreurs";
 import { calculerTotaux } from "@/lib/montants";
-import { ajouterJours, finDeJournee } from "@/lib/format";
+import { ajouterJours, finDeJournee, formatDate } from "@/lib/format";
 import { BOUTIQUE } from "@/config/boutique";
 import { prochainNumero } from "./numerotation";
 import { libelles, provenanceValide } from "@/config/statuts";
@@ -51,6 +51,10 @@ export async function appliquerTransition(
     );
   }
   const date = opts.date ?? new Date();
+  const ouvert = STATUTS_OUVERTS.includes(devis.statut as StatutDevis);
+  if (ouvert && (nouveau === "ACCEPTE" || nouveau === "COMMANDE") && devis.dateValidite < date) {
+    throw new ErreurMetier(`Ce devis a expiré le ${formatDate(devis.dateValidite)} : faites-en un nouveau.`);
+  }
   await tx.historiqueStatut.create({
     data: {
       devisId,

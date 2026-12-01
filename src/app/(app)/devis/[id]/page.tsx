@@ -10,6 +10,7 @@ import {
 import { BadgeStatut, LienRetour, Messages, StatusBadge, Vide } from "@/components/ui";
 import { formatDate, formatDateHeure, versInputDate } from "@/lib/format";
 import { formatEuros, montantLigneHT } from "@/lib/montants";
+import { disponible, quantitesReservees } from "@/services/reservations";
 import { detailDevis, LIBELLES_STATUT, STATUTS_OUVERTS, TRANSITIONS, type StatutDevis } from "@/services/devis";
 
 const STYLE_BOUTON: Partial<Record<StatutDevis, string>> = {
@@ -41,8 +42,10 @@ export default async function DetailDevis({
   const ouvert = STATUTS_OUVERTS.includes(statut);
   const transitions = TRANSITIONS[statut].filter((s) => s !== "FACTURE" && s !== "COMMANDE");
   const peutCommander = TRANSITIONS[statut].includes("COMMANDE") && !d.commande && !d.facture;
+  const reserve = await quantitesReservees(d.lignes.flatMap((l) => l.produitId ?? []));
+  const dispo = (p: { id: string; stock: number }) => disponible(p.stock, reserve[p.id]);
   const manquants = d.lignes.flatMap((l) =>
-    l.provenance === "STOCK" && l.produit && l.quantite > l.produit.stock ? [{ ...l, produit: l.produit }] : [],
+    l.provenance === "STOCK" && l.produit && l.quantite > dispo(l.produit) ? [{ ...l, produit: l.produit }] : [],
   );
 
   return (
@@ -116,7 +119,7 @@ export default async function DetailDevis({
             <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3">
               {manquants.length > 0 && (
                 <p className="mb-2 text-sm text-amber-800">
-                  Stock insuffisant pour : {manquants.map((l) => `${l.reference} (dispo ${l.produit.stock}, demandé ${l.quantite})`).join(", ")}.
+                  Stock insuffisant pour : {manquants.map((l) => `${l.reference} (dispo ${dispo(l.produit)}, demandé ${l.quantite})`).join(", ")}.
                   Enregistrez la réception avant de facturer.
                 </p>
               )}
@@ -172,7 +175,7 @@ export default async function DetailDevis({
               <th className="text-right">Remise</th>
               <th className="text-right">TVA</th>
               <th className="text-right">Total HT</th>
-              <th className="text-right">Stock</th>
+              <th className="text-right">Disponible</th>
             </tr>
           </thead>
           <tbody>
@@ -188,8 +191,8 @@ export default async function DetailDevis({
                 <td className="text-right">{l.remisePct ? `${l.remisePct} %` : ""}</td>
                 <td className="text-right">{l.tauxTva} %</td>
                 <td className="text-right font-medium">{formatEuros(montantLigneHT(l))}</td>
-                <td className={`text-right ${l.provenance === "STOCK" && l.produit && l.quantite > l.produit.stock ? "font-semibold text-red-700" : "text-slate-500"}`}>
-                  {l.produit ? l.produit.stock : <span title="Pièce hors catalogue">—</span>}
+                <td className={`text-right ${l.provenance === "STOCK" && l.produit && l.quantite > dispo(l.produit) ? "font-semibold text-red-700" : "text-slate-500"}`}>
+                  {l.produit ? dispo(l.produit) : <span title="Pièce hors catalogue">—</span>}
                 </td>
               </tr>
             ))}

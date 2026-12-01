@@ -8,6 +8,7 @@ import { libelles } from "@/config/statuts";
 import { prochainNumero } from "./numerotation";
 import { sortieStockFacture } from "./stock";
 import { appliquerTransition } from "./devis";
+import { disponible, quantitesReservees } from "./reservations";
 
 export const STATUTS_PAIEMENT = ["NON_PAYEE", "PARTIELLE", "PAYEE"] as const;
 export const LIBELLES_PAIEMENT = libelles("paiement");
@@ -32,7 +33,7 @@ type LigneAFacturer = {
 async function creerFacture(
   tx: Prisma.TransactionClient,
   p: {
-    origine: { devisId: string } | { commandeId: string };
+    origine: { devisId: string } | { commandeId: string; numero: string; statut: string };
     client: { id: string; nom: string; entreprise: string | null; adresse: string | null; codePostal: string | null; ville: string | null };
     lignes: LigneAFacturer[];
     totaux: { totalHT: number; totalTVA: number; totalTTC: number };
@@ -51,9 +52,14 @@ async function creerFacture(
 
   // Contrôle global d'abord, pour afficher toutes les pièces manquantes d'un coup
   const produits = await tx.produit.findMany({ where: { id: { in: [...besoins.keys()] } } });
+  // Les pièces réservées par d'autres commandes ne sont pas disponibles
+  const reservees = await quantitesReservees([...besoins.keys()], "commandeId" in p.origine ? p.origine : undefined, tx);
   const manquants = produits
-    .filter((x) => x.stock < (besoins.get(x.id) ?? 0))
-    .map((x) => `${x.reference} (dispo ${x.stock}, demandé ${besoins.get(x.id)})`);
+    .filter((x) => disponible(x.stock, reservees[x.id]) < (besoins.get(x.id) ?? 0))
+    .map((x) => {
+      const dejaReserve = reservees[x.id] ? `, ${reservees[x.id]} réservé(s) pour d'autres commandes` : "";
+      return `${x.reference} (dispo ${disponible(x.stock, reservees[x.id])}, demandé ${besoins.get(x.id)}${dejaReserve})`;
+    });
   if (manquants.length) {
     throw new ErreurMetier(`Stock insuffisant : ${manquants.join(", ")}. Enregistrez une entrée de stock avant de facturer.`);
   }
@@ -134,7 +140,7 @@ export async function facturerCommande(commandeId: string, opts: { utilisateur?:
       throw new ErreurMetier(`Références inconnues au catalogue : ${inconnues.join(", ")}. Corrigez la commande avant de facturer.`);
     }
     return creerFacture(tx, {
-      origine: { commandeId: cmd.id },
+      origine: { commandeId: cmd.id, numero: cmd.numero, statut: cmd.statut },
       client: cmd.client,
       lignes: cmd.lignes.map((l) => ({
         produitId: l.produitId,
@@ -198,13 +204,32 @@ export async function enregistrerPaiement(
   });
 }
 
-export async function listerFactures(filtre: { statutPaiement?: string; q?: string } = {}) {
+type FiltreFactures = { statutPaiement?: string; q?: string };
+
+function filtreFactures(filtre: FiltreFactures): Prisma.FactureWhereInput {
   const t = filtre.q?.trim();
+  return {
+    ...(filtre.statutPaiement ? { statutPaiement: filtre.statutPaiement } : {}),
+    ...(t ? { OR: [{ numero: { contains: t.toUpperCase() } }, { clientNom: { contains: t } }] } : {}),
+  };
+}
+
+/** Totaux sur TOUTES les factures du filtre (la liste affichée, elle, est limitée). */
+export async function totauxFactures(filtre: FiltreFactures = {}) {
+  const factures = await db.facture.findMany({
+    where: filtreFactures(filtre),
+    select: { totalTTC: true, montantPaye: true, ...AVEC_SOLDE },
+  });
+  return {
+    nombre: factures.length,
+    total: factures.reduce((s, f) => s + f.totalTTC, 0),
+    reste: factures.reduce((s, f) => s + resteAPayer(f), 0),
+  };
+}
+
+export async function listerFactures(filtre: FiltreFactures = {}) {
   return db.facture.findMany({
-    where: {
-      ...(filtre.statutPaiement ? { statutPaiement: filtre.statutPaiement } : {}),
-      ...(t ? { OR: [{ numero: { contains: t.toUpperCase() } }, { clientNom: { contains: t } }] } : {}),
-    },
+    where: filtreFactures(filtre),
     include: AVEC_SOLDE,
     orderBy: { numero: "desc" },
     take: 200,

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BadgePaiement, EnTete, Vide } from "@/components/ui";
 import { formatDate } from "@/lib/format";
 import { formatEuros, resteAPayer } from "@/lib/montants";
-import { LIBELLES_PAIEMENT, listerFactures } from "@/services/factures";
+import { LIBELLES_PAIEMENT, listerFactures, totauxFactures } from "@/services/factures";
 
 export default async function PageFactures({
   searchParams,
@@ -10,9 +10,8 @@ export default async function PageFactures({
   searchParams: Promise<{ q?: string; paiement?: string }>;
 }) {
   const { q, paiement } = await searchParams;
-  const factures = await listerFactures({ q, statutPaiement: paiement });
-  const total = factures.reduce((s, f) => s + f.totalTTC, 0);
-  const reste = factures.reduce((s, f) => s + resteAPayer(f), 0);
+  const filtre = { q, statutPaiement: paiement };
+  const [factures, totaux] = await Promise.all([listerFactures(filtre), totauxFactures(filtre)]);
 
   return (
     <div>
@@ -30,7 +29,8 @@ export default async function PageFactures({
         <button className="btn-secondaire">Filtrer</button>
       </form>
       <p className="mb-2 text-sm text-slate-500">
-        {factures.length} facture(s) · {formatEuros(total)} TTC · reste à encaisser {formatEuros(reste)}
+        {totaux.nombre} facture(s) · {formatEuros(totaux.total)} TTC · reste à encaisser {formatEuros(totaux.reste)}
+        {totaux.nombre > factures.length && ` · ${factures.length} plus récentes affichées`}
       </p>
       <div className="carte overflow-x-auto p-0">
         {factures.length === 0 ? (

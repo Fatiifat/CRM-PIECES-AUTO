@@ -6,6 +6,7 @@ import { BadgeStock, LienRetour, Messages, Vide } from "@/components/ui";
 import { formatDateHeure } from "@/lib/format";
 import { formatEuros, versEurosSaisie } from "@/lib/montants";
 import { ficheProduit } from "@/services/produits";
+import { disponible, quantitesReservees } from "@/services/reservations";
 import { LIBELLES_MOUVEMENT } from "@/services/stock";
 
 export default async function FicheProduit({
@@ -19,6 +20,7 @@ export default async function FicheProduit({
   const { erreur, ok } = await searchParams;
   const p = await ficheProduit(id);
   if (!p) notFound();
+  const reserve = (await quantitesReservees([p.id]))[p.id] ?? 0;
 
   return (
     <div className="space-y-6">
@@ -38,6 +40,11 @@ export default async function FicheProduit({
             <BadgeStock stock={p.stock} seuil={p.seuilAlerte} />
           </p>
           <p className="mt-1 text-xs text-slate-500">Seuil d'alerte : {p.seuilAlerte}</p>
+          {reserve > 0 && (
+            <p className="mt-1 text-xs font-medium text-amber-800">
+              {reserve} réservé(s) · {disponible(p.stock, reserve)} disponible(s)
+            </p>
+          )}
         </div>
         <div className="carte">
           <p className="label">Emplacement</p>
