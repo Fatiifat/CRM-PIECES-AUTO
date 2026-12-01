@@ -35,9 +35,9 @@ export async function creerProduitAction(fd: FormData) {
 }
 
 export async function modifierProduitAction(id: string, fd: FormData) {
-  await exigerUtilisateur();
+  const u = await exigerUtilisateur();
   try {
-    await modifierProduit(id, lireProduit(fd));
+    await modifierProduit(id, lireProduit(fd), u.nom);
   } catch (e) {
     echec(`/produits/${id}`, e);
   }

@@ -13,7 +13,7 @@ import {
 const PAGE = "/utilisateurs";
 
 export async function creerUtilisateurAction(fd: FormData) {
-  await exigerAdmin();
+  const admin = await exigerAdmin();
   let nom: string;
   try {
     nom = (
@@ -22,7 +22,7 @@ export async function creerUtilisateurAction(fd: FormData) {
         email: texte(fd, "email"),
         motDePasse: String(fd.get("motDePasse") ?? ""),
         role: texte(fd, "role") as Role,
-      })
+      }, admin.nom)
     ).nom;
   } catch (e) {
     echec(PAGE, e);
@@ -31,9 +31,9 @@ export async function creerUtilisateurAction(fd: FormData) {
 }
 
 export async function reinitialiserMotDePasseAction(id: string, fd: FormData) {
-  await exigerAdmin();
+  const admin = await exigerAdmin();
   try {
-    await reinitialiserMotDePasse(id, String(fd.get("motDePasse") ?? ""));
+    await reinitialiserMotDePasse(id, String(fd.get("motDePasse") ?? ""), admin.nom);
   } catch (e) {
     echec(PAGE, e);
   }
@@ -43,7 +43,7 @@ export async function reinitialiserMotDePasseAction(id: string, fd: FormData) {
 export async function changerActifAction(id: string, actif: boolean) {
   const admin = await exigerAdmin();
   try {
-    await changerActif(id, actif, admin.id);
+    await changerActif(id, actif, admin.id, admin.nom);
   } catch (e) {
     echec(PAGE, e);
   }
@@ -53,7 +53,7 @@ export async function changerActifAction(id: string, actif: boolean) {
 export async function changerRoleAction(id: string, role: Role) {
   const admin = await exigerAdmin();
   try {
-    await changerRole(id, role, admin.id);
+    await changerRole(id, role, admin.id, admin.nom);
   } catch (e) {
     echec(PAGE, e);
   }

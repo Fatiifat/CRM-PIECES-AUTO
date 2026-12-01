@@ -3,6 +3,7 @@ import { creerClient } from "@/services/clients";
 import { creerProduit } from "@/services/produits";
 
 export async function viderBase() {
+  await db.journalAction.deleteMany();
   await db.message.deleteMany();
   await db.mouvementCaisse.deleteMany();
   await db.remboursement.deleteMany();

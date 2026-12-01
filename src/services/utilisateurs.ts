@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { ErreurMetier } from "@/lib/erreurs";
+import { tracer } from "./journal";
 
 export const ROLES = { ADMIN: "Administrateur", VENDEUR: "Vendeur" } as const;
 export type Role = keyof typeof ROLES;
@@ -30,11 +31,20 @@ async function preparerUtilisateur(p: { nom: string; email: string; motDePasse: 
   if (await db.utilisateur.findUnique({ where: { email } })) {
     throw new ErreurMetier("Un compte existe déjà avec cet email.");
   }
+  // Le journal désigne les personnes par leur nom : deux comptes ne doivent pas se confondre
+  const noms = await db.utilisateur.findMany({ select: { nom: true } });
+  if (noms.some((x) => x.nom.toLocaleLowerCase("fr-FR") === nom.toLocaleLowerCase("fr-FR"))) {
+    throw new ErreurMetier("Un compte porte déjà ce nom : précisez-le (ex. ajoutez l'initiale).");
+  }
   return { nom, email, role: p.role === "ADMIN" ? "ADMIN" : "VENDEUR", motDePasse: await bcrypt.hash(p.motDePasse, 10) };
 }
 
-export async function creerUtilisateur(p: { nom: string; email: string; motDePasse: string; role?: Role }) {
-  return db.utilisateur.create({ data: await preparerUtilisateur(p) });
+export async function creerUtilisateur(p: { nom: string; email: string; motDePasse: string; role?: Role }, par?: string) {
+  const data = await preparerUtilisateur(p);
+  return db.$transaction(async (tx) => {
+    await tracer(tx, { utilisateur: par, action: "COMPTE_CREE", reference: data.nom, detail: ROLES[data.role as Role] });
+    return tx.utilisateur.create({ data });
+  });
 }
 
 // Connexion : limite d'essais, comptés AVANT la vérification (des essais simultanés ne la contournent pas).
@@ -59,10 +69,11 @@ export async function authentifier(email: string, motDePasse: string, maintenant
   });
   if (count === 0 || !(await bcrypt.compare(motDePasse, u.motDePasse))) {
     if (count === 0) await bcrypt.compare(motDePasse, HACHE_FACTICE);
-    await db.utilisateur.updateMany({
+    const blocage = await db.utilisateur.updateMany({
       where: { id: u.id, echecs: { gte: ESSAIS_MAX }, bloqueJusqua: null },
       data: { bloqueJusqua: new Date(maintenant.getTime() + BLOCAGE_MINUTES * 60_000) },
     });
+    if (blocage.count) await tracer(db, { action: "COMPTE_BLOQUE", reference: u.nom, detail: `${ESSAIS_MAX} essais de connexion ratés` });
     return null;
   }
   return db.utilisateur.update({
@@ -90,6 +101,7 @@ export async function creerPremierAdmin(p: { nom: string; email: string; motDePa
   const data = await preparerUtilisateur({ ...p, role: "ADMIN" });
   return db.$transaction(async (tx) => {
     if ((await tx.utilisateur.count()) > 0) throw new ErreurMetier("Un compte existe déjà : connectez-vous.");
+    await tracer(tx, { utilisateur: data.nom, action: "COMPTE_CREE", reference: data.nom, detail: "Premier administrateur" });
     return tx.utilisateur.create({ data });
   });
 }
@@ -102,24 +114,23 @@ export async function changerMonMotDePasse(id: string, ancien: string, nouveau: 
   }
   verifierMotDePasse(nouveau);
   if (nouveau === ancien) throw new ErreurMetier("Le nouveau mot de passe doit être différent de l'ancien.");
-  return db.utilisateur.update({
-    where: { id },
-    data: { motDePasse: await bcrypt.hash(nouveau, 10), versionSession: { increment: 1 }, doitChangerMotDePasse: false },
+  const motDePasse = await bcrypt.hash(nouveau, 10);
+  return db.$transaction(async (tx) => {
+    await tracer(tx, { utilisateur: u.nom, action: "MOT_DE_PASSE", reference: u.nom, detail: "Changé par la personne" });
+    return tx.utilisateur.update({ where: { id }, data: { motDePasse, versionSession: { increment: 1 }, doitChangerMotDePasse: false } });
   });
 }
 
 /** Réinitialisation par un admin : débloque le compte, ferme ses sessions et impose de choisir un nouveau mot de passe. */
-export async function reinitialiserMotDePasse(id: string, nouveau: string) {
+export async function reinitialiserMotDePasse(id: string, nouveau: string, par?: string) {
   verifierMotDePasse(nouveau);
-  await db.utilisateur.update({
-    where: { id },
-    data: {
-      motDePasse: await bcrypt.hash(nouveau, 10),
-      versionSession: { increment: 1 },
-      doitChangerMotDePasse: true,
-      echecs: 0,
-      bloqueJusqua: null,
-    },
+  const motDePasse = await bcrypt.hash(nouveau, 10);
+  await db.$transaction(async (tx) => {
+    const u = await tx.utilisateur.update({
+      where: { id },
+      data: { motDePasse, versionSession: { increment: 1 }, doitChangerMotDePasse: true, echecs: 0, bloqueJusqua: null },
+    });
+    await tracer(tx, { utilisateur: par, action: "MOT_DE_PASSE", reference: u.nom, detail: "Réinitialisé par un administrateur" });
   });
 }
 
@@ -131,20 +142,29 @@ async function verifierPasDernierAdmin(id: string) {
   }
 }
 
-export async function changerActif(id: string, actif: boolean, parId: string) {
+export async function changerActif(id: string, actif: boolean, parId: string, par?: string) {
   if (!actif) {
     if (id === parId) throw new ErreurMetier("Vous ne pouvez pas désactiver votre propre compte.");
     await verifierPasDernierAdmin(id);
   }
-  return db.utilisateur.update({ where: { id }, data: { actif } });
+  return db.$transaction(async (tx) => {
+    const u = await tx.utilisateur.update({ where: { id }, data: { actif } });
+    await tracer(tx, { utilisateur: par, action: "COMPTE_ETAT", reference: u.nom, detail: actif ? "Réactivé" : "Désactivé" });
+    return u;
+  });
 }
 
-export async function changerRole(id: string, role: Role, parId: string) {
+export async function changerRole(id: string, role: Role, parId: string, par?: string) {
   if (role !== "ADMIN") {
     if (id === parId) throw new ErreurMetier("Vous ne pouvez pas retirer vos propres droits d'administrateur.");
     await verifierPasDernierAdmin(id);
   }
-  return db.utilisateur.update({ where: { id }, data: { role: role === "ADMIN" ? "ADMIN" : "VENDEUR" } });
+  const nouveau: Role = role === "ADMIN" ? "ADMIN" : "VENDEUR";
+  return db.$transaction(async (tx) => {
+    const u = await tx.utilisateur.update({ where: { id }, data: { role: nouveau } });
+    await tracer(tx, { utilisateur: par, action: "COMPTE_ROLE", reference: u.nom, detail: `Devient ${ROLES[nouveau]}` });
+    return u;
+  });
 }
 
 export async function listerUtilisateurs() {

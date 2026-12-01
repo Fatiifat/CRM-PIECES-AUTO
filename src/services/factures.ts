@@ -2,9 +2,10 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ErreurMetier } from "@/lib/erreurs";
 import { ajouterJours } from "@/lib/format";
-import { montantLigneHT, resteAPayer, soldeFacture } from "@/lib/montants";
+import { formatEuros, montantLigneHT, resteAPayer, soldeFacture } from "@/lib/montants";
 import { BOUTIQUE } from "@/config/boutique";
 import { libelles } from "@/config/statuts";
+import { tracer } from "./journal";
 import { prochainNumero } from "./numerotation";
 import { sortieStockFacture } from "./stock";
 import { appliquerTransition } from "./devis";
@@ -24,6 +25,21 @@ type LigneAFacturer = {
   tauxTva: number;
   provenance: string;
 };
+
+/** Remises et prix de vente sous le tarif catalogue, pour le journal. */
+async function remisesEtPrixBaisses(tx: Prisma.TransactionClient, lignes: LigneAFacturer[]) {
+  const ids = lignes.flatMap((l) => l.produitId ?? []);
+  const tarifs = new Map((await tx.produit.findMany({ where: { id: { in: ids } } })).map((x) => [x.id, x.prixVenteHT]));
+  return lignes.flatMap((l) => {
+    const tarif = l.produitId ? tarifs.get(l.produitId) : undefined;
+    return [
+      ...(l.remisePct > 0 ? [`Remise ${l.remisePct} % sur ${l.reference}`] : []),
+      ...(tarif !== undefined && l.prixUnitaireHT < tarif
+        ? [`${l.reference} vendu ${formatEuros(l.prixUnitaireHT)} HT au lieu de ${formatEuros(tarif)}`]
+        : []),
+    ];
+  });
+}
 
 /**
  * Cœur commun devis → facture et commande → facture (dans une transaction) :
@@ -68,6 +84,14 @@ async function creerFacture(
   for (const [produitId, quantite] of besoins) {
     await sortieStockFacture(tx, { produitId, quantite, numeroFacture: numero, utilisateur: p.utilisateur });
   }
+
+  await tracer(tx, {
+    utilisateur: p.utilisateur,
+    action: "FACTURE_CREEE",
+    reference: numero,
+    montant: p.totaux.totalTTC,
+    detail: [p.client.nom, ...(await remisesEtPrixBaisses(tx, p.lignes))].join(" · "),
+  });
 
   const c = p.client;
   const adresse = [c.adresse, [c.codePostal, c.ville].filter(Boolean).join(" ")].filter(Boolean).join("\n");
@@ -199,6 +223,13 @@ export async function enregistrerPaiement(
     await tx.facture.update({
       where: { id: factureId },
       data: { montantPaye: f.montantPaye + p.montant, modePaiement: p.mode, datePaiement: date },
+    });
+    await tracer(tx, {
+      utilisateur: p.utilisateur,
+      action: "PAIEMENT",
+      reference: f.numero,
+      montant: p.montant,
+      detail: `${f.clientNom} · ${p.mode}`,
     });
     return actualiserStatutPaiement(tx, factureId);
   });

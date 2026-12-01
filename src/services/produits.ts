@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { PROVENANCES } from "@/config/statuts";
 import { ErreurMetier } from "@/lib/erreurs";
 import { CATEGORIES } from "@/config/categories";
+import { formatEuros } from "@/lib/montants";
+import { tracer } from "./journal";
 
 export type DonneesProduit = {
   reference: string;
@@ -101,10 +103,22 @@ export async function creerProduit(d: DonneesProduit, stockInitial = 0, utilisat
 }
 
 /** Modifie la fiche produit. Le stock ne se modifie PAS ici (entrée ou inventaire uniquement). */
-export async function modifierProduit(id: string, d: DonneesProduit) {
+export async function modifierProduit(id: string, d: DonneesProduit, utilisateur?: string) {
   const data = nettoyerProduit(d);
   await verifierUnicite(data, id);
-  return db.produit.update({ where: { id }, data });
+  return db.$transaction(async (tx) => {
+    const avant = await tx.produit.findUnique({ where: { id } });
+    if (!avant) throw new ErreurMetier("Produit introuvable.");
+    const changements = [
+      ...(avant.prixVenteHT !== data.prixVenteHT ? [`Vente ${formatEuros(avant.prixVenteHT)} → ${formatEuros(data.prixVenteHT)} HT`] : []),
+      ...(avant.prixAchatHT !== data.prixAchatHT ? [`Achat ${formatEuros(avant.prixAchatHT)} → ${formatEuros(data.prixAchatHT)} HT`] : []),
+      ...(avant.tauxTva !== data.tauxTva ? [`TVA ${avant.tauxTva} → ${data.tauxTva} %`] : []),
+    ];
+    if (changements.length) {
+      await tracer(tx, { utilisateur, action: "PRODUIT_PRIX", reference: data.reference, detail: changements.join(" · ") });
+    }
+    return tx.produit.update({ where: { id }, data });
+  });
 }
 
 /** Scan douchette ou saisie exacte : cherche par code-barres, puis par référence. */

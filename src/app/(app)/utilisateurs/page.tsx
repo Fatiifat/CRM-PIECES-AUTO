@@ -8,6 +8,7 @@ import {
 import { Champ, Messages } from "@/components/ui";
 import { exigerUtilisateur } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+import Link from "next/link";
 import { listerUtilisateurs, ROLES, type Role } from "@/services/utilisateurs";
 
 export default async function PageUtilisateurs({
@@ -27,6 +28,9 @@ export default async function PageUtilisateurs({
 
       {estAdmin && (
         <>
+          <Link href="/journal" className="btn-secondaire w-fit">
+            Journal des actions
+          </Link>
           <form action={creerUtilisateurAction} className="carte space-y-3">
             <h2>Nouveau compte vendeur</h2>
             <div className="grid gap-3 sm:grid-cols-4">

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { ErreurMetier } from "@/lib/erreurs";
 import { tropPercu } from "@/lib/montants";
 import { actualiserStatutPaiement, AVEC_SOLDE } from "./factures";
+import { tracer } from "./journal";
 import { prochainNumero } from "./numerotation";
 
 // ---------- Retours ----------
@@ -79,6 +80,12 @@ export async function creerRetour(p: {
     if (!lignes.length) throw new ErreurMetier("Indiquez au moins une quantité retournée.");
 
     const numero = await prochainNumero(tx, "RETOUR", date);
+    await tracer(tx, {
+      utilisateur: p.utilisateur,
+      action: "RETOUR_CREE",
+      reference: numero,
+      detail: `Facture ${f.numero} · ${lignes.map((l) => `${l.quantite} × ${l.reference}`).join(", ")} · ${p.motif.trim()}`,
+    });
     return tx.retour.create({
       data: {
         numero,
@@ -117,15 +124,24 @@ export async function recevoirRetour(id: string, p: { remettreEnStock: boolean; 
         });
       }
     }
+    await tracer(tx, {
+      utilisateur: p.utilisateur,
+      action: "RETOUR_RECU",
+      reference: r.numero,
+      detail: p.remettreEnStock ? "Remis en stock" : "Non remis en stock",
+    });
     return tx.retour.update({ where: { id }, data: { statut: "RECU", remisEnStock: p.remettreEnStock, dateReception: date } });
   });
 }
 
-export async function refuserRetour(id: string) {
-  const r = await db.retour.findUnique({ where: { id } });
-  if (!r) throw new ErreurMetier("Retour introuvable.");
-  if (r.statut !== "DEMANDE") throw new ErreurMetier("Ce retour a déjà été traité.");
-  return db.retour.update({ where: { id }, data: { statut: "REFUSE" } });
+export async function refuserRetour(id: string, utilisateur?: string) {
+  return db.$transaction(async (tx) => {
+    const r = await tx.retour.findUnique({ where: { id } });
+    if (!r) throw new ErreurMetier("Retour introuvable.");
+    if (r.statut !== "DEMANDE") throw new ErreurMetier("Ce retour a déjà été traité.");
+    await tracer(tx, { utilisateur, action: "RETOUR_REFUSE", reference: r.numero });
+    return tx.retour.update({ where: { id }, data: { statut: "REFUSE" } });
+  });
 }
 
 // ---------- Avoirs ----------
@@ -181,6 +197,13 @@ export async function creerAvoir(p: {
       },
     });
     await actualiserStatutPaiement(tx, factureId);
+    await tracer(tx, {
+      utilisateur: p.utilisateur,
+      action: "AVOIR_CREE",
+      reference: numero,
+      montant: p.montantTTC,
+      detail: `Facture ${f.numero} · ${f.clientNom} · ${p.motif.trim()}`,
+    });
     return avoir;
   });
 }
@@ -202,6 +225,13 @@ export async function creerRemboursement(p: { avoirId: string; mode: string; uti
     const montant = Math.min(a.montantTTC - deja, tropPercu(a.facture));
     if (montant <= 0) throw new ErreurMetier("Rien à rembourser : l'avoir est déduit du reste à payer de la facture.");
     const numero = await prochainNumero(tx, "REMBOURSEMENT", date);
+    await tracer(tx, {
+      utilisateur: p.utilisateur,
+      action: "REMBOURSEMENT_PREPARE",
+      reference: numero,
+      montant,
+      detail: `Avoir ${a.numero} · facture ${a.facture.numero} · ${p.mode}`,
+    });
     return tx.remboursement.create({
       data: { numero, clientId: a.clientId, avoirId: a.id, commandeId: a.commandeId, montant, mode: p.mode, creePar: p.utilisateur, createdAt: date },
     });
@@ -234,6 +264,13 @@ export async function effectuerRemboursement(id: string, p: { utilisateur?: stri
       const rembourse = a.remboursements.reduce((s, x) => s + (x.statut === "EFFECTUE" || x.id === r.id ? x.montant : 0), 0);
       if (rembourse >= a.montantTTC) await tx.avoir.update({ where: { id: a.id }, data: { statut: "REMBOURSE" } });
     }
+    await tracer(tx, {
+      utilisateur: p.utilisateur,
+      action: "REMBOURSEMENT_EFFECTUE",
+      reference: r.numero,
+      montant: r.montant,
+      detail: `${r.client.nom} · ${r.mode}`,
+    });
     return tx.remboursement.update({ where: { id }, data: { statut: "EFFECTUE", dateEffectue: date } });
   });
 }

@@ -45,10 +45,10 @@ export async function enregistrerCommandeAction(p: {
 }
 
 export async function statutCommandeAction(id: string, statut: StatutCommande, fd: FormData) {
-  await exigerUtilisateur();
+  const u = await exigerUtilisateur();
   const retour = texte(fd, "retour") || `/commandes/${id}`;
   try {
-    await changerStatutCommande(id, statut, { motif: texte(fd, "motif") });
+    await changerStatutCommande(id, statut, { motif: texte(fd, "motif"), utilisateur: u.nom });
   } catch (e) {
     echec(retour, e);
   }

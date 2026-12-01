@@ -5,6 +5,7 @@ import { ErreurMetier } from "@/lib/erreurs";
 import { calculerTotaux } from "@/lib/montants";
 import { ajouterJours } from "@/lib/format";
 import { libelleStatut, provenanceValide } from "@/config/statuts";
+import { tracer } from "./journal";
 import { prochainNumero } from "./numerotation";
 import { trouverParCode } from "./produits";
 import { appliquerTransition } from "./devis";
@@ -276,7 +277,7 @@ function annulableApresFacture(f: {
 export async function changerStatutCommande(
   id: string,
   nouveau: StatutCommande,
-  opts: { motif?: string | null; date?: Date } = {},
+  opts: { motif?: string | null; date?: Date; utilisateur?: string } = {},
 ) {
   const c = await db.commande.findUnique({
     where: { id },
@@ -299,6 +300,13 @@ export async function changerStatutCommande(
   if (nouveau === "ECHEC_LIVRAISON" && !opts.motif?.trim()) throw new ErreurMetier("Indiquez le motif de l'échec.");
   const date = opts.date ?? new Date();
   return db.$transaction(async (tx) => {
+    await tracer(tx, {
+      utilisateur: opts.utilisateur,
+      action: nouveau === "ANNULEE" ? "COMMANDE_ANNULEE" : "COMMANDE_STATUT",
+      reference: c.numero,
+      montant: c.totalTTC,
+      detail: `${libelleStatut("commande", ancien)} → ${libelleStatut("commande", nouveau)}${opts.motif?.trim() ? ` · ${opts.motif.trim()}` : ""}`,
+    });
     if (nouveau === "ANNULEE" && c.devisId) await libererDevis(tx, c.devisId, c.numero, date);
     return tx.commande.update({
       where: { id },

@@ -25,6 +25,20 @@ model Utilisateur {
   createdAt  DateTime @default(now())
 }
 
+// Journal des actions sensibles : qui a fait quoi, quand (jamais modifié ni supprimé par l'application)
+model JournalAction {
+  id          String   @id @default(cuid())
+  date        DateTime @default(now())
+  utilisateur String
+  action      String // code de src/services/journal.ts
+  reference   String // n° de document, référence produit, nom du compte…
+  montant     Int? // centimes
+  detail      String?
+
+  @@index([date])
+  @@index([utilisateur, date])
+}
+
 // ---------- Clients ----------
 
 model Client {

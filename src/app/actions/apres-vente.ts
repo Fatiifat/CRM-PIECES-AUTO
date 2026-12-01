@@ -50,9 +50,9 @@ export async function recevoirRetourAction(id: string, fd: FormData) {
 }
 
 export async function refuserRetourAction(id: string) {
-  await exigerUtilisateur();
+  const u = await exigerUtilisateur();
   try {
-    await refuserRetour(id);
+    await refuserRetour(id, u.nom);
   } catch (e) {
     echec(`/retours/${id}`, e);
   }
