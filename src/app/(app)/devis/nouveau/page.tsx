@@ -1,0 +1,70 @@
+import Link from "next/link";
+import { FormulaireDevis } from "@/components/FormulaireDevis";
+import { LienRetour, Vide } from "@/components/ui";
+import { ficheClient, rechercherClients } from "@/services/clients";
+
+// Étape 1 : choisir le client (ou le créer). Étape 2 : saisir les pièces.
+export default async function NouveauDevis({
+  searchParams,
+}: {
+  searchParams: Promise<{ clientId?: string; q?: string }>;
+}) {
+  const { clientId, q } = await searchParams;
+  const client = clientId ? await ficheClient(clientId) : null;
+
+  if (!client) {
+    const clients = await rechercherClients(q, 20);
+    return (
+      <div className="max-w-3xl">
+        <LienRetour href="/devis">Devis</LienRetour>
+        <h1 className="mb-4">Nouveau devis — choisir le client</h1>
+        <form className="mb-4 flex gap-2">
+          <input name="q" defaultValue={q} placeholder="Nom, téléphone, immatriculation…" className="input" autoFocus />
+          <button className="btn-secondaire">Rechercher</button>
+          <Link href="/clients/nouveau?retour=devis" className="btn-primaire shrink-0">
+            + Nouveau client
+          </Link>
+        </form>
+        <div className="carte p-0">
+          {clients.length === 0 ? (
+            <Vide>Aucun client trouvé.</Vide>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {clients.map((c) => (
+                <li key={c.id}>
+                  <Link href={`/devis/nouveau?clientId=${c.id}`} className="block px-4 py-3 hover:bg-orange-50">
+                    <span className="font-medium">{c.nom}</span>
+                    <span className="ml-3 text-sm text-slate-500">
+                      {[c.telephone, ...c.vehicules.map((v) => `${v.marque} ${v.modele} ${v.immatriculation ?? ""}`)]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <LienRetour href="/devis/nouveau">Changer de client</LienRetour>
+      <h1 className="mb-4">
+        Nouveau devis —{" "}
+        <Link href={`/clients/${client.id}`} className="lien">
+          {client.nom}
+        </Link>
+      </h1>
+      <FormulaireDevis
+        clientId={client.id}
+        vehicules={client.vehicules.map((v) => ({
+          id: v.id,
+          libelle: `${v.marque} ${v.modele}${v.annee ? ` (${v.annee})` : ""}${v.immatriculation ? ` — ${v.immatriculation}` : ""}`,
+        }))}
+      />
+    </div>
+  );
+}

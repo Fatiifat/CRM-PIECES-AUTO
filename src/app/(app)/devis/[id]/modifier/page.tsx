@@ -1,0 +1,42 @@
+import { notFound, redirect } from "next/navigation";
+import { FormulaireDevis } from "@/components/FormulaireDevis";
+import { LienRetour } from "@/components/ui";
+import { detailDevis, STATUTS_OUVERTS, type StatutDevis } from "@/services/devis";
+
+export default async function ModifierDevis({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const d = await detailDevis(id);
+  if (!d) notFound();
+  if (!STATUTS_OUVERTS.includes(d.statut as StatutDevis)) {
+    redirect(`/devis/${id}?erreur=${encodeURIComponent("Ce devis ne peut plus être modifié.")}`);
+  }
+  return (
+    <div>
+      <LienRetour href={`/devis/${id}`}>Retour au devis</LienRetour>
+      <h1 className="mb-4">
+        Modifier {d.numero} — {d.client.nom}
+      </h1>
+      <FormulaireDevis
+        devisId={d.id}
+        clientId={d.clientId}
+        vehiculeIdInitial={d.vehiculeId}
+        vehicules={d.client.vehicules.map((v) => ({
+          id: v.id,
+          libelle: `${v.marque} ${v.modele}${v.immatriculation ? ` — ${v.immatriculation}` : ""}`,
+        }))}
+        lignesInitiales={d.lignes.map((l) => ({
+          produitId: l.produitId,
+          reference: l.reference,
+          designation: l.designation,
+          stock: l.produit?.stock ?? 0,
+          prixFournisseurs: Object.fromEntries((l.produit?.prixFournisseurs ?? []).map((x) => [x.fournisseur, x.prixAchatHT])),
+          quantite: l.quantite,
+          prixUnitaireHT: l.prixUnitaireHT,
+          remisePct: l.remisePct,
+          tauxTva: l.tauxTva,
+          provenance: l.provenance,
+        }))}
+      />
+    </div>
+  );
+}

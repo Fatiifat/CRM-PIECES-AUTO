@@ -1,0 +1,218 @@
+import type { Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
+import { ErreurMetier } from "@/lib/erreurs";
+import { ajouterJours } from "@/lib/format";
+import { montantLigneHT } from "@/lib/montants";
+import { BOUTIQUE } from "@/config/boutique";
+import { libelles } from "@/config/statuts";
+import { prochainNumero } from "./numerotation";
+import { sortieStockFacture } from "./stock";
+import { appliquerTransition } from "./devis";
+
+export const STATUTS_PAIEMENT = ["NON_PAYEE", "PARTIELLE", "PAYEE"] as const;
+export const LIBELLES_PAIEMENT = libelles("paiement");
+export const MODES_PAIEMENT = ["Espèces", "Carte bancaire", "Chèque", "Virement"];
+
+type LigneAFacturer = {
+  produitId: string | null; // null = pièce hors catalogue (fournisseur)
+  reference: string;
+  designation: string;
+  quantite: number;
+  prixUnitaireHT: number;
+  remisePct: number;
+  tauxTva: number;
+  provenance: string;
+};
+
+/**
+ * Cœur commun devis → facture et commande → facture (dans une transaction) :
+ * vérifie et décrémente le stock (journal), attribue le numéro, fige client et lignes.
+ * En cas d'erreur (stock insuffisant…), RIEN n'est enregistré.
+ */
+async function creerFacture(
+  tx: Prisma.TransactionClient,
+  p: {
+    origine: { devisId: string } | { commandeId: string };
+    client: { id: string; nom: string; entreprise: string | null; adresse: string | null; codePostal: string | null; ville: string | null };
+    lignes: LigneAFacturer[];
+    totaux: { totalHT: number; totalTVA: number; totalTTC: number };
+    date: Date;
+    utilisateur?: string;
+  },
+) {
+  // Quantités totales par produit, pour les seules lignes « stock magasin » :
+  // une pièce commandée chez un fournisseur (Safa, NPS…) ne sort pas du stock du magasin.
+  const besoins = new Map<string, number>();
+  for (const l of p.lignes) {
+    if (l.provenance !== "STOCK") continue;
+    if (!l.produitId) throw new ErreurMetier(`${l.reference} n'est pas au catalogue : indiquez son fournisseur avant de facturer.`);
+    besoins.set(l.produitId, (besoins.get(l.produitId) ?? 0) + l.quantite);
+  }
+
+  // Contrôle global d'abord, pour afficher toutes les pièces manquantes d'un coup
+  const produits = await tx.produit.findMany({ where: { id: { in: [...besoins.keys()] } } });
+  const manquants = produits
+    .filter((x) => x.stock < (besoins.get(x.id) ?? 0))
+    .map((x) => `${x.reference} (dispo ${x.stock}, demandé ${besoins.get(x.id)})`);
+  if (manquants.length) {
+    throw new ErreurMetier(`Stock insuffisant : ${manquants.join(", ")}. Enregistrez une entrée de stock avant de facturer.`);
+  }
+
+  const numero = await prochainNumero(tx, "FACTURE", p.date);
+  for (const [produitId, quantite] of besoins) {
+    await sortieStockFacture(tx, { produitId, quantite, numeroFacture: numero, utilisateur: p.utilisateur });
+  }
+
+  const c = p.client;
+  const adresse = [c.adresse, [c.codePostal, c.ville].filter(Boolean).join(" ")].filter(Boolean).join("\n");
+  return tx.facture.create({
+    data: {
+      numero,
+      ...("devisId" in p.origine
+        ? { devis: { connect: { id: p.origine.devisId } } }
+        : { commande: { connect: { id: p.origine.commandeId } } }),
+      client: { connect: { id: c.id } },
+      clientNom: c.entreprise ? `${c.entreprise} — ${c.nom}` : c.nom,
+      clientAdresse: adresse || null,
+      dateEmission: p.date,
+      dateEcheance: ajouterJours(p.date, BOUTIQUE.delaiPaiementJours),
+      totalHT: p.totaux.totalHT,
+      totalTVA: p.totaux.totalTVA,
+      totalTTC: p.totaux.totalTTC,
+      lignes: {
+        create: p.lignes.map((l) => ({ ...l, totalHT: montantLigneHT(l) })),
+      },
+    },
+  });
+}
+
+/** Convertit un devis ACCEPTÉ en facture et passe le devis en FACTURE (tracé). */
+export async function convertirEnFacture(devisId: string, opts: { utilisateur?: string; date?: Date } = {}) {
+  const date = opts.date ?? new Date();
+  return db.$transaction(async (tx) => {
+    const devis = await tx.devis.findUnique({
+      where: { id: devisId },
+      include: { lignes: true, client: true, facture: true },
+    });
+    if (!devis) throw new ErreurMetier("Devis introuvable.");
+    if (devis.facture) throw new ErreurMetier(`Ce devis est déjà facturé (${devis.facture.numero}).`);
+    if (devis.statut !== "ACCEPTE") throw new ErreurMetier("Seul un devis accepté peut être facturé.");
+
+    const facture = await creerFacture(tx, {
+      origine: { devisId: devis.id },
+      client: devis.client,
+      lignes: devis.lignes.map(({ produitId, reference, designation, quantite, prixUnitaireHT, remisePct, tauxTva, provenance }) => ({
+        produitId, reference, designation, quantite, prixUnitaireHT, remisePct, tauxTva, provenance,
+      })),
+      totaux: devis,
+      date,
+      utilisateur: opts.utilisateur,
+    });
+
+    await appliquerTransition(tx, devis.id, "FACTURE", {
+      utilisateur: opts.utilisateur,
+      commentaire: `Facture ${facture.numero}`,
+      date,
+    });
+    return facture;
+  });
+}
+
+/** Facture une commande (non annulée, non déjà facturée, toutes les lignes reliées au catalogue). */
+export async function facturerCommande(commandeId: string, opts: { utilisateur?: string; date?: Date } = {}) {
+  const date = opts.date ?? new Date();
+  return db.$transaction(async (tx) => {
+    const cmd = await tx.commande.findUnique({
+      where: { id: commandeId },
+      include: { lignes: true, client: true, facture: true },
+    });
+    if (!cmd) throw new ErreurMetier("Commande introuvable.");
+    if (cmd.facture) throw new ErreurMetier(`Cette commande est déjà facturée (${cmd.facture.numero}).`);
+    if (cmd.statut === "ANNULEE") throw new ErreurMetier("Une commande annulée ne peut pas être facturée.");
+    const inconnues = cmd.lignes.filter((l) => !l.produitId && l.provenance === "STOCK").map((l) => l.reference);
+    if (inconnues.length) {
+      throw new ErreurMetier(`Références inconnues au catalogue : ${inconnues.join(", ")}. Corrigez la commande avant de facturer.`);
+    }
+    return creerFacture(tx, {
+      origine: { commandeId: cmd.id },
+      client: cmd.client,
+      lignes: cmd.lignes.map((l) => ({
+        produitId: l.produitId,
+        reference: l.reference,
+        designation: l.designation,
+        quantite: l.quantite,
+        prixUnitaireHT: l.prixUnitaireHT,
+        remisePct: l.remisePct,
+        tauxTva: l.tauxTva,
+        provenance: l.provenance,
+      })),
+      totaux: cmd,
+      date,
+      utilisateur: opts.utilisateur,
+    });
+  });
+}
+
+/** Enregistre un paiement (total ou partiel) et l'inscrit au journal de caisse. */
+export async function enregistrerPaiement(
+  factureId: string,
+  p: { montant: number; mode: string; date?: Date; utilisateur?: string },
+) {
+  if (!Number.isInteger(p.montant) || p.montant <= 0) throw new ErreurMetier("Montant du paiement invalide.");
+  if (!p.mode) throw new ErreurMetier("Indiquez le mode de paiement.");
+  const date = p.date ?? new Date();
+  return db.$transaction(async (tx) => {
+    const f = await tx.facture.findUnique({ where: { id: factureId } });
+    if (!f) throw new ErreurMetier("Facture introuvable.");
+    const reste = f.totalTTC - f.montantPaye;
+    if (reste <= 0) throw new ErreurMetier("Cette facture est déjà entièrement payée.");
+    if (p.montant > reste) throw new ErreurMetier("Le montant dépasse le reste à payer.");
+    const montantPaye = f.montantPaye + p.montant;
+    await tx.mouvementCaisse.create({
+      data: {
+        date,
+        type: "ENCAISSEMENT",
+        montant: p.montant,
+        mode: p.mode,
+        libelle: `Règlement facture ${f.numero} — ${f.clientNom}`,
+        factureId: f.id,
+        utilisateur: p.utilisateur,
+      },
+    });
+    return tx.facture.update({
+      where: { id: factureId },
+      data: {
+        montantPaye,
+        statutPaiement: montantPaye >= f.totalTTC ? "PAYEE" : "PARTIELLE",
+        modePaiement: p.mode,
+        datePaiement: date,
+      },
+    });
+  });
+}
+
+export async function listerFactures(filtre: { statutPaiement?: string; q?: string } = {}) {
+  const t = filtre.q?.trim();
+  return db.facture.findMany({
+    where: {
+      ...(filtre.statutPaiement ? { statutPaiement: filtre.statutPaiement } : {}),
+      ...(t ? { OR: [{ numero: { contains: t.toUpperCase() } }, { clientNom: { contains: t } }] } : {}),
+    },
+    orderBy: { numero: "desc" },
+    take: 200,
+  });
+}
+
+export async function detailFacture(id: string) {
+  return db.facture.findUnique({
+    where: { id },
+    include: {
+      lignes: true,
+      client: true,
+      devis: { include: { vehicule: true } },
+      commande: { include: { vehicule: true } },
+      avoirs: true,
+      retours: true,
+    },
+  });
+}

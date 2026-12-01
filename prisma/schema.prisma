@@ -1,0 +1,390 @@
+// CRM pièces auto — modèle de données
+// Montants stockés en CENTIMES (Int) pour éviter les erreurs d'arrondi.
+// Statuts stockés en texte (SQLite) — valeurs autorisées définies dans src/services/*.ts
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Utilisateur {
+  id         String   @id @default(cuid())
+  email      String   @unique
+  nom        String
+  motDePasse String // hash bcrypt
+  role       String   @default("VENDEUR") // ADMIN | VENDEUR
+  actif      Boolean  @default(true) // désactivé = ne peut plus se connecter (jamais supprimé : traçabilité)
+  createdAt  DateTime @default(now())
+}
+
+// ---------- Clients ----------
+
+model Client {
+  id             String          @id @default(cuid())
+  nom            String // "Nom Prénom" ou raison sociale
+  entreprise     String?
+  telephone      String?
+  email          String?
+  adresse        String?
+  codePostal     String?
+  ville          String?
+  notes          String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  vehicules      Vehicule[]
+  devis          Devis[]
+  factures       Facture[]
+  commandes      Commande[]
+  retours        Retour[]
+  avoirs         Avoir[]
+  remboursements Remboursement[]
+  messages       Message[]
+
+  @@index([nom])
+  @@index([telephone])
+}
+
+model Vehicule {
+  id              String     @id @default(cuid())
+  clientId        String
+  client          Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  marque          String
+  modele          String
+  annee           Int?
+  immatriculation String?
+  vin             String? // numéro de châssis
+  createdAt       DateTime   @default(now())
+  devis           Devis[]
+  commandes       Commande[]
+
+  @@index([immatriculation])
+}
+
+// ---------- Produits & stock ----------
+
+model Produit {
+  id             String           @id @default(cuid())
+  reference      String           @unique
+  codeBarre      String?          @unique // EAN scanné à la douchette
+  designation    String
+  categorie      String? // famille de pièce (voir src/config/categories.ts)
+  compatibilite  String? // véhicules compatibles, texte libre (ex. "Clio III, Mégane II 1.5 dCi")
+  marque         String?
+  emplacement    String? // ex. "A3-2" (allée / étagère)
+  prixAchatHT    Int              @default(0) // centimes
+  prixVenteHT    Int // centimes
+  tauxTva        Float            @default(20) // en %
+  stock          Int              @default(0) // quantité en magasin
+  seuilAlerte    Int              @default(0)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  mouvements     MouvementStock[]
+  lignesDevis    LigneDevis[]
+  lignesCommande LigneCommande[]
+  prixFournisseurs PrixFournisseur[]
+
+  @@index([designation])
+}
+
+// Prix d'achat d'une pièce chez chaque fournisseur (Safa, Autopartner, NPS, DCA…)
+model PrixFournisseur {
+  id          String   @id @default(cuid())
+  produitId   String
+  produit     Produit  @relation(fields: [produitId], references: [id], onDelete: Cascade)
+  fournisseur String // code de src/config/statuts.ts (bloc provenance)
+  prixAchatHT Int // centimes
+  updatedAt   DateTime @updatedAt
+
+  @@unique([produitId, fournisseur])
+}
+
+// Journal : toute variation de stock crée un mouvement (jamais modifié ni supprimé)
+model MouvementStock {
+  id          String   @id @default(cuid())
+  produitId   String
+  produit     Produit  @relation(fields: [produitId], references: [id])
+  type        String // ENTREE | SORTIE | AJUSTEMENT
+  quantite    Int // signée : + entrée, - sortie
+  stockApres  Int
+  motif       String?
+  utilisateur String?
+  date        DateTime @default(now())
+
+  @@index([produitId, date])
+}
+
+// ---------- Devis & suivi ----------
+
+model Devis {
+  id           String             @id @default(cuid())
+  numero       String             @unique // DV-2026-0001
+  clientId     String
+  client       Client             @relation(fields: [clientId], references: [id])
+  vehiculeId   String?
+  vehicule     Vehicule?          @relation(fields: [vehiculeId], references: [id], onDelete: SetNull)
+  statut       String             @default("CREE") // CREE | ENVOYE | EN_SUIVI | ACCEPTE | REFUSE | EXPIRE | FACTURE
+  dateValidite DateTime
+  dateRelance  DateTime?
+  totalHT      Int
+  totalTVA     Int
+  totalTTC     Int
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  lignes       LigneDevis[]
+  historique   HistoriqueStatut[]
+  notes        NoteSuivi[]
+  facture      Facture?
+  commande     Commande? // devis passé en commande
+
+  @@index([statut])
+}
+
+model LigneDevis {
+  id             String  @id @default(cuid())
+  devisId        String
+  devis          Devis   @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  produitId      String? // null = pièce hors catalogue (commandée chez un fournisseur)
+  produit        Produit? @relation(fields: [produitId], references: [id])
+  reference      String
+  designation    String
+  quantite       Int
+  prixUnitaireHT Int // centimes
+  remisePct      Float   @default(0)
+  tauxTva        Float
+  provenance     String  @default("STOCK") // STOCK ou code fournisseur (src/config/statuts.ts)
+}
+
+// Trace datée de chaque changement de statut
+model HistoriqueStatut {
+  id          String   @id @default(cuid())
+  devisId     String
+  devis       Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  ancien      String?
+  nouveau     String
+  commentaire String?
+  utilisateur String?
+  date        DateTime @default(now())
+}
+
+model NoteSuivi {
+  id          String   @id @default(cuid())
+  devisId     String
+  devis       Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  contenu     String
+  utilisateur String?
+  date        DateTime @default(now())
+}
+
+// ---------- Facturation ----------
+
+model Facture {
+  id               String            @id @default(cuid())
+  numero           String            @unique // FA-2026-000001 (continu, sans trou)
+  // Une facture vient soit d'un devis accepté, soit d'une commande
+  devisId          String?           @unique
+  devis            Devis?            @relation(fields: [devisId], references: [id])
+  commandeId       String?           @unique
+  commande         Commande?         @relation(fields: [commandeId], references: [id])
+  clientId         String
+  client           Client            @relation(fields: [clientId], references: [id])
+  clientNom        String // copie figée à l'émission
+  clientAdresse    String?
+  dateEmission     DateTime          @default(now())
+  dateEcheance     DateTime
+  totalHT          Int
+  totalTVA         Int
+  totalTTC         Int
+  montantPaye      Int               @default(0)
+  statutPaiement   String            @default("NON_PAYEE") // NON_PAYEE | PARTIELLE | PAYEE
+  modePaiement     String?
+  datePaiement     DateTime?
+  lignes           LigneFacture[]
+  retours          Retour[]
+  avoirs           Avoir[]
+  mouvementsCaisse MouvementCaisse[]
+}
+
+// ---------- Commandes ----------
+
+model Commande {
+  id                   String          @id @default(cuid())
+  numero               String          @unique // CMD-202611-0001 (continu par mois)
+  source               String          @default("MANUELLE") // MANUELLE | API | ECOMMERCE
+  referenceClient      String? // n° de commande web, bon de commande du client…
+  statut               String          @default("NOUVELLE") // voir src/config/statuts.ts
+  clientId             String
+  client               Client          @relation(fields: [clientId], references: [id])
+  vehiculeId           String?
+  vehicule             Vehicule?       @relation(fields: [vehiculeId], references: [id], onDelete: SetNull)
+  creePar              String?
+  modeRemise           String          @default("RETRAIT") // RETRAIT (au comptoir) | LIVRAISON
+  adresseLivraison     String?
+  latitude             Float?
+  longitude            Float?
+  dateEnvoiPreparation DateTime?
+  livreur              String? // nom de l'utilisateur qui livre
+  dateLivraisonPrevue  DateTime?
+  ordreTournee         Int?
+  dateLivraison        DateTime?
+  motifEchec           String?
+  dupliqueDeId         String?
+  dupliqueDe           Commande?       @relation("Doublon", fields: [dupliqueDeId], references: [id], onDelete: SetNull)
+  doublons             Commande[]      @relation("Doublon")
+  jetonSuivi           String          @unique @default(cuid()) // lien public de suivi (QR code)
+  notes                String?
+  totalHT              Int
+  totalTVA             Int
+  totalTTC             Int
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  devisId              String?         @unique // devis d'origine (bouton « Passer en commande »)
+  devis                Devis?          @relation(fields: [devisId], references: [id])
+  lignes               LigneCommande[]
+  facture              Facture?
+  retours              Retour[]
+  avoirs               Avoir[]
+  remboursements       Remboursement[]
+  messages             Message[]
+
+  @@index([statut])
+  @@index([clientId, createdAt])
+  @@index([livreur, dateLivraisonPrevue])
+}
+
+model LigneCommande {
+  id             String   @id @default(cuid())
+  commandeId     String
+  commande       Commande @relation(fields: [commandeId], references: [id], onDelete: Cascade)
+  produitId      String? // null = référence inconnue au catalogue (commande API / e-commerce)
+  produit        Produit? @relation(fields: [produitId], references: [id])
+  reference      String
+  designation    String
+  quantite       Int
+  prixUnitaireHT Int // centimes
+  remisePct      Float    @default(0)
+  tauxTva        Float    @default(20)
+  provenance     String  @default("STOCK") // STOCK ou code fournisseur (src/config/statuts.ts)
+}
+
+// ---------- Après-vente ----------
+
+model Retour {
+  id            String        @id @default(cuid())
+  numero        String        @unique // RT-2026-0001
+  clientId      String
+  client        Client        @relation(fields: [clientId], references: [id])
+  commandeId    String?
+  commande      Commande?     @relation(fields: [commandeId], references: [id])
+  factureId     String?
+  facture       Facture?      @relation(fields: [factureId], references: [id])
+  statut        String        @default("DEMANDE") // DEMANDE | RECU | REFUSE
+  motif         String
+  remisEnStock  Boolean       @default(false)
+  dateReception DateTime?
+  creePar       String?
+  createdAt     DateTime      @default(now())
+  lignes        LigneRetour[]
+  avoirs        Avoir[]
+}
+
+model LigneRetour {
+  id              String  @id @default(cuid())
+  retourId        String
+  retour          Retour  @relation(fields: [retourId], references: [id], onDelete: Cascade)
+  produitId       String?
+  reference       String
+  designation     String
+  quantite        Int
+  prixUnitaireTTC Int     @default(0) // centimes, sert à proposer le montant de l'avoir
+}
+
+model Avoir {
+  id             String          @id @default(cuid())
+  numero         String          @unique // AV-2026-000001 (continu)
+  clientId       String
+  client         Client          @relation(fields: [clientId], references: [id])
+  factureId      String?
+  facture        Facture?        @relation(fields: [factureId], references: [id])
+  commandeId     String?
+  commande       Commande?       @relation(fields: [commandeId], references: [id])
+  retourId       String?
+  retour         Retour?         @relation(fields: [retourId], references: [id])
+  montantTTC     Int
+  motif          String
+  statut         String          @default("EMIS") // EMIS | REMBOURSE
+  creePar        String?
+  createdAt      DateTime        @default(now())
+  remboursements Remboursement[]
+}
+
+model Remboursement {
+  id           String    @id @default(cuid())
+  numero       String    @unique // RB-2026-0001
+  clientId     String
+  client       Client    @relation(fields: [clientId], references: [id])
+  avoirId      String?
+  avoir        Avoir?    @relation(fields: [avoirId], references: [id])
+  commandeId   String?
+  commande     Commande? @relation(fields: [commandeId], references: [id])
+  montant      Int
+  mode         String
+  statut       String    @default("A_EFFECTUER") // A_EFFECTUER | EFFECTUE
+  dateEffectue DateTime?
+  creePar      String?
+  createdAt    DateTime  @default(now())
+}
+
+// ---------- Messagerie ----------
+
+model Message {
+  id         String    @id @default(cuid())
+  expediteur String
+  email      String?
+  canal      String    @default("EMAIL") // EMAIL | SITE | TELEPHONE
+  sujet      String
+  contenu    String
+  lu         Boolean   @default(false)
+  clientId   String?
+  client     Client?   @relation(fields: [clientId], references: [id])
+  commandeId String?
+  commande   Commande? @relation(fields: [commandeId], references: [id])
+  date       DateTime  @default(now())
+
+  @@index([lu])
+}
+
+// ---------- Caisse ----------
+
+// Journal de caisse : chaque encaissement ou décaissement (jamais modifié ni supprimé)
+model MouvementCaisse {
+  id          String   @id @default(cuid())
+  date        DateTime @default(now())
+  type        String // FOND | ENCAISSEMENT | DECAISSEMENT
+  montant     Int // centimes, toujours positif
+  mode        String // Espèces, Carte bancaire…
+  libelle     String
+  factureId   String?
+  facture     Facture? @relation(fields: [factureId], references: [id])
+  utilisateur String?
+
+  @@index([date])
+}
+
+model LigneFacture {
+  id             String  @id @default(cuid())
+  factureId      String
+  facture        Facture @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  produitId      String? // null = pièce hors catalogue
+  reference      String
+  designation    String
+  quantite       Int
+  prixUnitaireHT Int
+  remisePct      Float
+  tauxTva        Float
+  totalHT        Int
+  provenance     String  @default("STOCK") // STOCK ou code fournisseur (src/config/statuts.ts)
+}
