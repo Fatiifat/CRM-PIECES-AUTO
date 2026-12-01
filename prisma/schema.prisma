@@ -170,6 +170,8 @@ model LigneDevis {
   reference      String
   designation    String
   quantite       Int
+  prixAchatHT    Int? // centimes, prix d'achat retenu (stock ou fournisseur) : jamais imprimé
+  coefficient    Float? // marge commerciale appliquée au prix d'achat ; null = prix catalogue ou libre
   prixUnitaireHT Int // centimes
   remisePct      Float   @default(0)
   tauxTva        Float

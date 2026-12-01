@@ -12,7 +12,10 @@ type Ligne = {
   tauxTva: number;
 };
 
-/** Mise en page A4 commune au devis et à la facture. */
+/**
+ * Mise en page A4 commune au devis et à la facture.
+ * sansReference (devis) : seulement désignation, quantité et prix, pour que le client ne retrouve pas la pièce ailleurs.
+ */
 export function DocumentImprime(p: {
   titre: string;
   numero: string;
@@ -26,7 +29,10 @@ export function DocumentImprime(p: {
   totalTVA: number;
   totalTTC: number;
   piedDePage: string;
+  sansReference?: boolean;
 }) {
+  const complet = !p.sansReference;
+  const colonneTva = complet || new Set(p.lignes.map((l) => l.tauxTva)).size > 1;
   return (
     <div className="mx-auto max-w-[210mm] bg-white p-8 text-sm text-marine-950 print:p-0">
       <div className="mb-6 flex justify-end print:hidden">
@@ -67,24 +73,25 @@ export function DocumentImprime(p: {
       <table className="mb-4 w-full border-collapse">
         <thead>
           <tr className="border-b-2 border-marine-900 text-left text-xs uppercase">
-            <th className="py-1">Référence</th>
+            {complet && <th className="py-1">Référence</th>}
             <th className="py-1">Désignation</th>
             <th className="py-1 text-right">Qté</th>
             <th className="py-1 text-right">PU HT</th>
-            <th className="py-1 text-right">Remise</th>
-            <th className="py-1 text-right">TVA</th>
+            {complet && <th className="py-1 text-right">Remise</th>}
+            {colonneTva && <th className="py-1 text-right">TVA</th>}
             <th className="py-1 text-right">Total HT</th>
           </tr>
         </thead>
         <tbody>
           {p.lignes.map((l, i) => (
             <tr key={i} className="border-b border-slate-200">
-              <td className="py-1 font-mono">{l.reference}</td>
+              {complet && <td className="py-1 font-mono">{l.reference}</td>}
               <td className="py-1">{l.designation}</td>
               <td className="py-1 text-right">{l.quantite}</td>
-              <td className="py-1 text-right">{formatEuros(l.prixUnitaireHT)}</td>
-              <td className="py-1 text-right">{l.remisePct ? `${l.remisePct} %` : ""}</td>
-              <td className="py-1 text-right">{l.tauxTva} %</td>
+              {/* Sans colonne remise, le prix unitaire affiché est net */}
+              <td className="py-1 text-right">{formatEuros(complet ? l.prixUnitaireHT : Math.round(l.prixUnitaireHT * (1 - l.remisePct / 100)))}</td>
+              {complet && <td className="py-1 text-right">{l.remisePct ? `${l.remisePct} %` : ""}</td>}
+              {colonneTva && <td className="py-1 text-right">{l.tauxTva} %</td>}
               <td className="py-1 text-right">{formatEuros(montantLigneHT(l))}</td>
             </tr>
           ))}

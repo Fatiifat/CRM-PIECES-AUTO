@@ -35,8 +35,18 @@ export default async function ModifierDevis({ params }: { params: Promise<{ id: 
           stock: l.produit ? disponible(l.produit.stock, reserve[l.produit.id]) : 0,
           prixFournisseurs: Object.fromEntries((l.produit?.prixFournisseurs ?? []).map((x) => [x.fournisseur, x.prixAchatHT])),
           quantite: l.quantite,
-          prixUnitaireHT: l.prixUnitaireHT,
-          remisePct: l.remisePct,
+          prixAchatStock: l.produit?.prixAchatHT ?? 0,
+          prixCatalogueHT: l.produit?.prixVenteHT ?? null,
+          prixAchatHT:
+            l.prixAchatHT ??
+            ((l.provenance === "STOCK"
+              ? l.produit?.prixAchatHT
+              : l.produit?.prixFournisseurs.find((x) => x.fournisseur === l.provenance)?.prixAchatHT) ||
+              null),
+          coefficient: l.coefficient,
+          // Anciens devis : la remise (supprimée) est intégrée au prix unitaire
+          prixUnitaireHT: Math.round(l.prixUnitaireHT * (1 - l.remisePct / 100)),
+          remisePct: 0,
           tauxTva: l.tauxTva,
           provenance: l.provenance,
         }))}

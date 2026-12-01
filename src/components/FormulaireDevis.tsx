@@ -5,6 +5,7 @@ import { enregistrerDevisAction } from "@/app/actions/devis";
 import { enregistrerCommandeAction } from "@/app/actions/commandes";
 import { calculerTotaux, formatEuros, montantLigneHT, versCentimes } from "@/lib/montants";
 import { BoutonScanCamera } from "./ScannerCamera";
+import { COEFFICIENTS, libelleCoefficient, prixAvecCoefficient } from "@/config/marges";
 import { libelles } from "@/config/statuts";
 
 const PROVENANCES = libelles("provenance");
@@ -19,6 +20,7 @@ type ProduitTrouve = {
   id: string;
   reference: string;
   designation: string;
+  prixAchatHT: number;
   prixVenteHT: number;
   tauxTva: number;
   stock: number;
@@ -37,7 +39,52 @@ export type LigneForm = {
   tauxTva: number;
   provenance: string; // STOCK ou code fournisseur
   prixFournisseurs?: Record<string, number>;
+  // Devis seulement
+  prixAchatStock?: number; // prix d'achat du stock magasin (0 = inconnu)
+  prixCatalogueHT?: number | null; // prix de vente de la fiche produit
+  prixAchatHT?: number | null; // prix d'achat retenu ; null = inconnu
+  coefficient?: number | null; // null = prix catalogue ou prix libre
 };
+
+/** Prix d'achat connu pour une provenance : celui du stock magasin ou celui du fournisseur. */
+function prixAchat(l: Pick<LigneForm, "prixAchatStock" | "prixFournisseurs">, provenance: string): number | null {
+  const p = provenance === "STOCK" ? l.prixAchatStock : l.prixFournisseurs?.[provenance];
+  return p ? p : null;
+}
+
+/** Applique la marge : le prix de vente suit le prix d'achat tant qu'un coefficient est choisi. */
+function avecMarge(l: LigneForm): LigneForm {
+  return l.coefficient && l.prixAchatHT ? { ...l, prixUnitaireHT: prixAvecCoefficient(l.prixAchatHT, l.coefficient) } : l;
+}
+
+/** Montant en euros (valeur en centimes) : garde la saisie en cours, se met à jour quand le calcul change. */
+function ChampEuros({ valeur, onChange, ...props }: { valeur: number | null; onChange: (v: number | null) => void; title: string }) {
+  const texte = (v: number | null) => (v === null ? "" : (v / 100).toFixed(2));
+  const [saisie, setSaisie] = useState(texte(valeur));
+  const derniere = useRef(valeur);
+  useEffect(() => {
+    if (valeur === derniere.current) return;
+    derniere.current = valeur;
+    setSaisie(texte(valeur));
+  }, [valeur]);
+  return (
+    <input
+      {...props}
+      type="number"
+      min={0}
+      step="0.01"
+      value={saisie}
+      onChange={(e) => {
+        const n = Number(e.target.value);
+        const v = e.target.value === "" || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 100);
+        setSaisie(e.target.value);
+        derniere.current = v;
+        onChange(v);
+      }}
+      className="input min-w-[6rem] py-1"
+    />
+  );
+}
 
 export function FormulaireDevis({
   devisId,
@@ -69,22 +116,27 @@ export function FormulaireDevis({
   const [enCours, demarrer] = useTransition();
   const champRecherche = useRef<HTMLInputElement>(null);
   // Pièce hors catalogue (référence fournisseur saisie à la main)
-  const [horsCat, setHorsCat] = useState<{ reference: string; designation: string; prix: string; provenance: string } | null>(null);
+  const [horsCat, setHorsCat] = useState<{ reference: string; designation: string; prix: string; provenance: string; coefficient: string } | null>(null);
 
   function ouvrirHorsCatalogue(reference = "") {
-    setHorsCat({ reference, designation: "", prix: "", provenance: FOURNISSEURS[0][0] });
+    setHorsCat({ reference, designation: "", prix: "", provenance: FOURNISSEURS[0][0], coefficient: "" });
   }
 
   function ajouterHorsCatalogue() {
     if (!horsCat) return;
     const reference = horsCat.reference.trim().toUpperCase();
     if (!reference) return setErreur("Indiquez la référence de la pièce hors catalogue.");
+    // Devis : la désignation est seule imprimée, elle ne doit pas être la référence
+    if (!commande && !horsCat.designation.trim()) return setErreur("Indiquez la désignation : c'est elle qui est imprimée sur le devis.");
     let prix: number;
     try {
       prix = versCentimes(horsCat.prix || "0");
     } catch {
-      return setErreur("Prix de vente HT invalide.");
+      return setErreur(commande ? "Prix de vente HT invalide." : "Prix d'achat HT invalide.");
     }
+    const coefficient = Number(horsCat.coefficient) || null;
+    if (!commande && !prix) return setErreur("Indiquez le prix d'achat HT du fournisseur.");
+    if (!commande && !coefficient) return setErreur("Choisissez la marge.");
     setErreur("");
     setLignes((ls) => [
       ...ls,
@@ -94,10 +146,11 @@ export function FormulaireDevis({
         designation: horsCat.designation.trim() || reference,
         stock: 0,
         quantite: 1,
-        prixUnitaireHT: prix,
+        prixUnitaireHT: coefficient ? prixAvecCoefficient(prix, coefficient) : prix,
         remisePct: 0,
         tauxTva: 20,
         provenance: horsCat.provenance,
+        ...(commande ? {} : { prixAchatHT: prix, coefficient, prixFournisseurs: { [horsCat.provenance]: prix }, prixCatalogueHT: null }),
       },
     ]);
     setHorsCat(null);
@@ -154,6 +207,9 @@ export function FormulaireDevis({
     setLignes((ls) => {
       const existante = ls.findIndex((l) => l.produitId === p.id);
       if (existante >= 0) return ls.map((l, i) => (i === existante ? { ...l, quantite: l.quantite + 1 } : l));
+      // Rupture en magasin : on propose le fournisseur le moins cher (modifiable)
+      const provenance = p.stock > 0 ? "STOCK" : (moinsCher(p.prixFournisseurs) ?? "STOCK");
+      const prix = { prixAchatStock: p.prixAchatHT, prixFournisseurs: p.prixFournisseurs };
       return [
         ...ls,
         {
@@ -165,9 +221,11 @@ export function FormulaireDevis({
           prixUnitaireHT: p.prixVenteHT,
           remisePct: 0,
           tauxTva: p.tauxTva,
-          // Rupture en magasin : on propose le fournisseur le moins cher (modifiable)
-          provenance: p.stock > 0 ? "STOCK" : (moinsCher(p.prixFournisseurs) ?? "STOCK"),
-          prixFournisseurs: p.prixFournisseurs,
+          provenance,
+          ...prix,
+          prixCatalogueHT: p.prixVenteHT,
+          prixAchatHT: prixAchat(prix, provenance),
+          coefficient: null,
         },
       ];
     });
@@ -184,6 +242,8 @@ export function FormulaireDevis({
 
   function enregistrer() {
     setErreur("");
+    const sansAchat = commande ? undefined : lignes.find((l) => l.coefficient && !l.prixAchatHT);
+    if (sansAchat) return setErreur(`Indiquez le prix d'achat de ${sansAchat.reference} pour appliquer la marge.`);
     demarrer(async () => {
       const lignesSaisies = lignes.map((l) => ({
         produitId: l.produitId,
@@ -194,6 +254,7 @@ export function FormulaireDevis({
         remisePct: l.remisePct,
         prixUnitaireHT: l.prixUnitaireHT,
         provenance: l.provenance,
+        ...(commande ? {} : { prixAchatHT: l.prixAchatHT ?? null, coefficient: l.coefficient ?? null }),
       }));
       const r = commande
         ? await enregistrerCommandeAction({
@@ -301,7 +362,7 @@ export function FormulaireDevis({
                       <span className="font-mono font-medium">{p.reference}</span> — {p.designation}
                     </span>
                     <span className="shrink-0 text-xs text-slate-500">
-                      {formatEuros(p.prixVenteHT)} · stock{" "}
+                      {p.prixAchatHT > 0 && !commande && `achat ${formatEuros(p.prixAchatHT)} · `}vente {formatEuros(p.prixVenteHT)} · stock{" "}
                       <strong className={p.stock === 0 ? "text-red-600" : ""}>{p.stock}</strong>
                     </span>
                   </button>
@@ -321,7 +382,7 @@ export function FormulaireDevis({
             </button>
           </div>
           <div
-            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_2fr_9rem_10rem_auto] xl:items-end"
+            className={`grid gap-3 sm:grid-cols-2 ${commande ? "xl:grid-cols-[1fr_2fr_9rem_10rem_auto]" : "xl:grid-cols-[1fr_2fr_8rem_9rem_10rem_auto]"} xl:items-end`}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -340,7 +401,7 @@ export function FormulaireDevis({
               />
             </label>
             <label className="block">
-              <span className="label">Désignation</span>
+              <span className="label">{commande ? "Désignation" : "Désignation (imprimée) *"}</span>
               <input
                 value={horsCat.designation}
                 onChange={(e) => setHorsCat({ ...horsCat, designation: e.target.value })}
@@ -349,7 +410,7 @@ export function FormulaireDevis({
               />
             </label>
             <label className="block">
-              <span className="label">Prix vente HT (€)</span>
+              <span className="label">{commande ? "Prix vente HT (€)" : "Prix achat HT (€) *"}</span>
               <input
                 value={horsCat.prix}
                 onChange={(e) => setHorsCat({ ...horsCat, prix: e.target.value })}
@@ -372,6 +433,19 @@ export function FormulaireDevis({
                 ))}
               </select>
             </label>
+            {!commande && (
+              <label className="block">
+                <span className="label">Marge *</span>
+                <select value={horsCat.coefficient} onChange={(e) => setHorsCat({ ...horsCat, coefficient: e.target.value })} className="input">
+                  <option value="">Choisir…</option>
+                  {COEFFICIENTS.map((c) => (
+                    <option key={c} value={c}>
+                      {libelleCoefficient(c)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button type="button" onClick={ajouterHorsCatalogue} className="btn-primaire">
               Ajouter la ligne
             </button>
@@ -388,8 +462,10 @@ export function FormulaireDevis({
               <th>Désignation</th>
               <th className="min-w-[11rem]">Provenance</th>
               <th className="w-20">Qté</th>
+              {!commande && <th className="w-28">Achat HT (€)</th>}
+              {!commande && <th className="min-w-[9.5rem]">Marge</th>}
               <th className="w-28">PU HT (€)</th>
-              <th className="w-24">Remise %</th>
+              {commande && <th className="w-24">Remise %</th>}
               <th className="text-right">TVA</th>
               <th className="text-right">Total HT</th>
               <th />
@@ -398,7 +474,7 @@ export function FormulaireDevis({
           <tbody>
             {lignes.length === 0 && (
               <tr>
-                <td colSpan={9} className="py-6 text-center text-slate-500">
+                <td colSpan={commande ? 9 : 10} className="py-6 text-center text-slate-500">
                   Recherchez une pièce ci-dessus pour l'ajouter.
                 </td>
               </tr>
@@ -420,14 +496,17 @@ export function FormulaireDevis({
                 <td>
                   <select
                     value={l.provenance}
-                    onChange={(e) => modifier(i, { provenance: e.target.value })}
+                    onChange={(e) => {
+                      const provenance = e.target.value;
+                      modifier(i, commande ? { provenance } : avecMarge({ ...l, provenance, prixAchatHT: prixAchat(l, provenance) }));
+                    }}
                     className={`input min-w-[10.5rem] py-1 ${l.provenance === "STOCK" ? "" : "border-marine-300 bg-marine-50 font-medium text-marine-800"}`}
                     title="D'où vient la pièce : stock du magasin ou fournisseur"
                   >
                     {Object.entries(PROVENANCES).map(([v, lib]) => (
                       <option key={v} value={v} disabled={v === "STOCK" && !l.produitId}>
                         {v === "STOCK"
-                          ? `${lib}${l.produitId ? ` (${l.stock})` : ""}`
+                          ? `${lib}${l.produitId ? ` (${l.stock})` : ""}${l.prixAchatStock ? ` · achat ${formatEuros(l.prixAchatStock)}` : ""}`
                           : l.prixFournisseurs?.[v] != null
                             ? `${lib} · achat ${formatEuros(l.prixFournisseurs[v])}`
                             : lib}
@@ -444,27 +523,59 @@ export function FormulaireDevis({
                     className="input py-1"
                   />
                 </td>
+                {!commande && (
+                  <td>
+                    <ChampEuros
+                      title="Prix d'achat HT : stock magasin ou fournisseur choisi (jamais imprimé)"
+                      valeur={l.prixAchatHT ?? null}
+                      onChange={(v) => modifier(i, avecMarge({ ...l, prixAchatHT: v }))}
+                    />
+                  </td>
+                )}
+                {!commande && (
+                  <td>
+                    <select
+                      value={l.coefficient ?? (l.prixCatalogueHT != null && l.prixUnitaireHT === l.prixCatalogueHT ? "CATALOGUE" : "LIBRE")}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === "CATALOGUE") modifier(i, { coefficient: null, prixUnitaireHT: l.prixCatalogueHT ?? l.prixUnitaireHT });
+                        else if (v === "LIBRE") modifier(i, { coefficient: null });
+                        else modifier(i, avecMarge({ ...l, coefficient: Number(v) }));
+                      }}
+                      className="input py-1"
+                      title="Marge commerciale : prix de vente = prix d'achat × coefficient"
+                    >
+                      {l.prixCatalogueHT != null && <option value="CATALOGUE">Prix catalogue</option>}
+                      {!l.coefficient && l.prixUnitaireHT !== l.prixCatalogueHT && <option value="LIBRE">Prix libre</option>}
+                      {COEFFICIENTS.map((c) => (
+                        <option key={c} value={c}>
+                          {libelleCoefficient(c)}
+                        </option>
+                      ))}
+                    </select>
+                    {!!l.coefficient && !l.prixAchatHT && <span className="text-xs text-red-700">Prix d'achat manquant</span>}
+                  </td>
+                )}
                 <td>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    defaultValue={(l.prixUnitaireHT / 100).toFixed(2)}
-                    onChange={(e) => modifier(i, { prixUnitaireHT: Math.round((Number(e.target.value) || 0) * 100) })}
-                    className="input py-1"
+                  <ChampEuros
+                    title="Prix de vente unitaire HT"
+                    valeur={l.prixUnitaireHT}
+                    onChange={(v) => modifier(i, { prixUnitaireHT: v ?? 0, ...(commande ? {} : { coefficient: null }) })}
                   />
                 </td>
-                <td>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.5"
-                    value={l.remisePct}
-                    onChange={(e) => modifier(i, { remisePct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
-                    className="input py-1"
-                  />
-                </td>
+                {commande && (
+                  <td>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={l.remisePct}
+                      onChange={(e) => modifier(i, { remisePct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
+                      className="input py-1"
+                    />
+                  </td>
+                )}
                 <td className="text-right">{l.tauxTva} %</td>
                 <td className="text-right font-medium">{formatEuros(montantLigneHT(l))}</td>
                 <td>

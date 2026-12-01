@@ -10,6 +10,7 @@ import {
 import { BadgeStatut, LienRetour, Messages, StatusBadge, Vide } from "@/components/ui";
 import { formatDate, formatDateHeure, versInputDate } from "@/lib/format";
 import { formatEuros, montantLigneHT } from "@/lib/montants";
+import { libelleCoefficient } from "@/config/marges";
 import { disponible, quantitesReservees } from "@/services/reservations";
 import { detailDevis, LIBELLES_STATUT, STATUTS_OUVERTS, TRANSITIONS, type StatutDevis } from "@/services/devis";
 import { exigerUtilisateur } from "@/lib/auth";
@@ -173,8 +174,9 @@ export default async function DetailDevis({
               <th>Désignation</th>
               <th>Provenance</th>
               <th className="text-right">Qté</th>
+              <th className="text-right">Achat HT</th>
+              <th className="text-right">Marge</th>
               <th className="text-right">PU HT</th>
-              <th className="text-right">Remise</th>
               <th className="text-right">TVA</th>
               <th className="text-right">Total HT</th>
               <th className="text-right">Disponible</th>
@@ -189,8 +191,12 @@ export default async function DetailDevis({
                   <StatusBadge famille="provenance" statut={l.provenance} />
                 </td>
                 <td className="text-right">{l.quantite}</td>
-                <td className="text-right">{formatEuros(l.prixUnitaireHT)}</td>
-                <td className="text-right">{l.remisePct ? `${l.remisePct} %` : ""}</td>
+                <td className="text-right text-slate-500">{l.prixAchatHT === null ? "—" : formatEuros(l.prixAchatHT)}</td>
+                <td className="whitespace-nowrap text-right">{l.coefficient ? libelleCoefficient(l.coefficient) : "—"}</td>
+                <td className="text-right">
+                  {formatEuros(l.prixUnitaireHT)}
+                  {l.remisePct > 0 && <span className="block text-xs text-slate-500">−{l.remisePct} %</span>}
+                </td>
                 <td className="text-right">{l.tauxTva} %</td>
                 <td className="text-right font-medium">{formatEuros(montantLigneHT(l))}</td>
                 <td className={`text-right ${l.provenance === "STOCK" && l.produit && l.quantite > dispo(l.produit) ? "font-semibold text-red-700" : "text-slate-500"}`}>
@@ -201,17 +207,17 @@ export default async function DetailDevis({
           </tbody>
           <tfoot className="text-sm">
             <tr>
-              <td colSpan={7} className="px-3 py-1 text-right">Total HT</td>
+              <td colSpan={8} className="px-3 py-1 text-right">Total HT</td>
               <td className="px-3 py-1 text-right">{formatEuros(d.totalHT)}</td>
               <td />
             </tr>
             <tr>
-              <td colSpan={7} className="px-3 py-1 text-right">TVA</td>
+              <td colSpan={8} className="px-3 py-1 text-right">TVA</td>
               <td className="px-3 py-1 text-right">{formatEuros(d.totalTVA)}</td>
               <td />
             </tr>
             <tr className="text-base font-bold">
-              <td colSpan={7} className="px-3 py-2 text-right">Total TTC</td>
+              <td colSpan={8} className="px-3 py-2 text-right">Total TTC</td>
               <td className="px-3 py-2 text-right">{formatEuros(d.totalTTC)}</td>
               <td />
             </tr>
