@@ -7,6 +7,7 @@ import { ajouterJours } from "@/lib/format";
 import { libelleStatut, provenanceValide } from "@/config/statuts";
 import { designationSansReference } from "@/lib/impression";
 import { tracer } from "./journal";
+import { appliquerMarge } from "./marges";
 import { prochainNumero } from "./numerotation";
 import { trouverParCode } from "./produits";
 import { appliquerTransition } from "./devis";
@@ -54,6 +55,8 @@ export type LigneCommandeSaisie = {
   designation?: string;
   quantite: number;
   prixUnitaireHT?: number; // centimes ; par défaut le prix de vente du produit
+  prixAchatHT?: number | null; // centimes ; obligatoire avec un coefficient
+  coefficient?: number | null; // marge commerciale : fixe le prix de vente
   remisePct?: number;
   tauxTva?: number;
   provenance?: string; // "STOCK" (défaut) ou code fournisseur
@@ -69,8 +72,7 @@ async function preparerLignes(tx: Tx, lignes: LigneCommandeSaisie[]) {
     const reference = (p?.reference ?? l.reference ?? "").trim().toUpperCase();
     if (!reference) throw new ErreurMetier("Chaque ligne doit avoir une référence.");
     if (!Number.isInteger(l.quantite) || l.quantite <= 0) throw new ErreurMetier(`Quantité invalide pour ${reference}.`);
-    const prix = l.prixUnitaireHT ?? p?.prixVenteHT ?? 0;
-    if (!Number.isInteger(prix) || prix < 0) throw new ErreurMetier(`Prix invalide pour ${reference}.`);
+    const marge = appliquerMarge(reference, l, p?.prixVenteHT ?? 0);
     const remisePct = l.remisePct ?? 0;
     if (remisePct < 0 || remisePct > 100) throw new ErreurMetier(`Remise invalide pour ${reference}.`);
     return {
@@ -78,7 +80,7 @@ async function preparerLignes(tx: Tx, lignes: LigneCommandeSaisie[]) {
       reference,
       designation: p?.designation ?? l.designation?.trim() ?? reference,
       quantite: l.quantite,
-      prixUnitaireHT: prix,
+      ...marge,
       remisePct,
       tauxTva: p?.tauxTva ?? l.tauxTva ?? 20,
       provenance: (() => {
@@ -203,6 +205,8 @@ export async function passerEnCommande(devisId: string, opts: { utilisateur?: st
         reference: l.reference,
         designation: l.designation,
         quantite: l.quantite,
+        prixAchatHT: l.prixAchatHT,
+        coefficient: l.coefficient,
         prixUnitaireHT: l.prixUnitaireHT,
         remisePct: l.remisePct,
         tauxTva: l.tauxTva,

@@ -284,6 +284,8 @@ model LigneCommande {
   reference      String
   designation    String
   quantite       Int
+  prixAchatHT    Int? // centimes, prix d'achat retenu : jamais imprimé
+  coefficient    Float? // marge commerciale ; null = prix catalogue ou libre
   prixUnitaireHT Int // centimes
   remisePct      Float    @default(0)
   tauxTva        Float    @default(20)

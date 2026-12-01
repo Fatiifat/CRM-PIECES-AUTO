@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { COEFFICIENTS, libelleCoefficient, prixAvecCoefficient } from "@/config/marges";
 import { db } from "@/lib/db";
 import { designationSansReference, lignesClient } from "@/lib/impression";
-import { commandeParJeton, creerCommande, passerEnCommande } from "@/services/commandes";
+import { commandeParJeton, creerCommande, dupliquerCommande, passerEnCommande } from "@/services/commandes";
 import { changerStatut, creerDevis, detailDevis, modifierDevis } from "@/services/devis";
-import { convertirEnFacture } from "@/services/factures";
+import { convertirEnFacture, facturerCommande } from "@/services/factures";
 import { unClient, unProduit, viderBase } from "./helpers";
 
 beforeEach(viderBase);
@@ -90,5 +90,42 @@ describe("Documents du client sans référence", () => {
     expect(suivi!.lignes).toEqual([{ designation: "Pièce", quantite: 2 }]);
     expect(JSON.stringify(suivi)).not.toMatch(/REF-A|5000/);
     expect(await commandeParJeton("inconnu")).toBeNull();
+  });
+});
+
+describe("Marge dans les commandes", () => {
+  const commande = async (l: { prixAchatHT?: number; coefficient?: number; prixUnitaireHT?: number }) => {
+    const c = await unClient();
+    const p = await unProduit("REF-A", 5, 5000);
+    return creerCommande({ clientId: c.id, lignes: [{ produitId: p.id, quantite: 2, ...l }] });
+  };
+  const ligne = (commandeId: string) => db.ligneCommande.findFirstOrThrow({ where: { commandeId } });
+
+  it("même calcul que le devis, sans coefficient : prix catalogue", async () => {
+    const cmd = await commande({ prixAchatHT: 1890, coefficient: 1.43, prixUnitaireHT: 1 });
+    expect(cmd.totalHT).toBe(5406);
+    expect(await ligne(cmd.id)).toMatchObject({ prixAchatHT: 1890, coefficient: 1.43, prixUnitaireHT: 2703, remisePct: 0 });
+    await viderBase();
+    expect((await commande({})).totalHT).toBe(10000);
+  });
+
+  it("refuse une marge hors bornes ou sans prix d'achat", async () => {
+    await expect(commande({ prixAchatHT: 1000, coefficient: 11 })).rejects.toThrow(/Marge invalide/);
+    await viderBase();
+    await expect(commande({ coefficient: 2 })).rejects.toThrow(/prix d'achat/);
+  });
+
+  it("conservée du devis à la commande, et dans une commande dupliquée", async () => {
+    const d = await devis({ prixAchatHT: 1890, coefficient: 2.5, provenance: "NPS" });
+    const cmd = await passerEnCommande(d.id);
+    expect(await ligne(cmd.id)).toMatchObject({ prixAchatHT: 1890, coefficient: 2.5, prixUnitaireHT: 4725, provenance: "NPS" });
+    const copie = await dupliquerCommande(cmd.id);
+    expect(copie.totalHT).toBe(cmd.totalHT);
+    expect(await ligne(copie.id)).toMatchObject({ prixAchatHT: 1890, coefficient: 2.5, prixUnitaireHT: 4725 });
+  });
+
+  it("la facture reprend le prix de la commande", async () => {
+    const cmd = await commande({ prixAchatHT: 1000, coefficient: 3 });
+    expect((await facturerCommande(cmd.id)).totalHT).toBe(6000);
   });
 });

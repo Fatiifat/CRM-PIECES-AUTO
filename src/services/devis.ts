@@ -4,8 +4,8 @@ import { ErreurMetier } from "@/lib/erreurs";
 import { calculerTotaux } from "@/lib/montants";
 import { ajouterJours, finDeJournee, formatDate } from "@/lib/format";
 import { BOUTIQUE } from "@/config/boutique";
+import { appliquerMarge } from "./marges";
 import { prochainNumero } from "./numerotation";
-import { coefficientValide, prixAvecCoefficient } from "@/config/marges";
 import { libelles, provenanceValide } from "@/config/statuts";
 
 // ---------- Statuts ----------
@@ -126,15 +126,7 @@ async function preparerLignes(tx: Prisma.TransactionClient, lignes: LigneSaisie[
     if (!Number.isInteger(l.quantite) || l.quantite <= 0) throw new ErreurMetier(`Quantité invalide pour ${reference}.`);
     const remisePct = l.remisePct ?? 0;
     if (remisePct < 0 || remisePct > 100) throw new ErreurMetier(`Remise invalide pour ${reference}.`);
-    const prixAchatHT = l.prixAchatHT ?? null;
-    if (prixAchatHT !== null && (!Number.isInteger(prixAchatHT) || prixAchatHT < 0)) {
-      throw new ErreurMetier(`Prix d'achat invalide pour ${reference}.`);
-    }
-    const coefficient = l.coefficient ?? null;
-    if (coefficient !== null && !coefficientValide(coefficient)) throw new ErreurMetier(`Marge invalide pour ${reference}.`);
-    if (coefficient !== null && !prixAchatHT) throw new ErreurMetier(`Indiquez le prix d'achat de ${reference} pour appliquer la marge.`);
-    const prix = coefficient !== null ? prixAvecCoefficient(prixAchatHT!, coefficient) : (l.prixUnitaireHT ?? p?.prixVenteHT);
-    if (prix === undefined || !Number.isInteger(prix) || prix < 0) throw new ErreurMetier(`Prix invalide pour ${reference}.`);
+    const marge = appliquerMarge(reference, l, p?.prixVenteHT);
     const tauxTva = p?.tauxTva ?? l.tauxTva ?? 20;
     if (!(tauxTva >= 0 && tauxTva <= 100)) throw new ErreurMetier(`TVA invalide pour ${reference}.`);
     return {
@@ -142,9 +134,7 @@ async function preparerLignes(tx: Prisma.TransactionClient, lignes: LigneSaisie[
       reference,
       designation: p?.designation ?? (l.designation?.trim() || reference),
       quantite: l.quantite,
-      prixAchatHT,
-      coefficient,
-      prixUnitaireHT: prix,
+      ...marge,
       remisePct,
       tauxTva,
       provenance,

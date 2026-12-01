@@ -39,7 +39,6 @@ export type LigneForm = {
   tauxTva: number;
   provenance: string; // STOCK ou code fournisseur
   prixFournisseurs?: Record<string, number>;
-  // Devis seulement
   prixAchatStock?: number; // prix d'achat du stock magasin (0 = inconnu)
   prixCatalogueHT?: number | null; // prix de vente de la fiche produit
   prixAchatHT?: number | null; // prix d'achat retenu ; null = inconnu
@@ -126,31 +125,34 @@ export function FormulaireDevis({
     if (!horsCat) return;
     const reference = horsCat.reference.trim().toUpperCase();
     if (!reference) return setErreur("Indiquez la référence de la pièce hors catalogue.");
-    // Devis : la désignation est seule imprimée, elle ne doit pas être la référence
-    if (!commande && !horsCat.designation.trim()) return setErreur("Indiquez la désignation : c'est elle qui est imprimée sur le devis.");
+    // La désignation est seule imprimée, elle ne doit pas être la référence
+    if (!horsCat.designation.trim()) return setErreur("Indiquez la désignation : c'est elle que voit le client.");
     let prix: number;
     try {
       prix = versCentimes(horsCat.prix || "0");
     } catch {
-      return setErreur(commande ? "Prix de vente HT invalide." : "Prix d'achat HT invalide.");
+      return setErreur("Prix d'achat HT invalide.");
     }
     const coefficient = Number(horsCat.coefficient) || null;
-    if (!commande && !prix) return setErreur("Indiquez le prix d'achat HT du fournisseur.");
-    if (!commande && !coefficient) return setErreur("Choisissez la marge.");
+    if (!prix) return setErreur("Indiquez le prix d'achat HT du fournisseur.");
+    if (!coefficient) return setErreur("Choisissez la marge.");
     setErreur("");
     setLignes((ls) => [
       ...ls,
       {
         produitId: null,
         reference,
-        designation: horsCat.designation.trim() || reference,
+        designation: horsCat.designation.trim(),
         stock: 0,
         quantite: 1,
-        prixUnitaireHT: coefficient ? prixAvecCoefficient(prix, coefficient) : prix,
+        prixUnitaireHT: prixAvecCoefficient(prix, coefficient),
         remisePct: 0,
         tauxTva: 20,
         provenance: horsCat.provenance,
-        ...(commande ? {} : { prixAchatHT: prix, coefficient, prixFournisseurs: { [horsCat.provenance]: prix }, prixCatalogueHT: null }),
+        prixAchatHT: prix,
+        coefficient,
+        prixFournisseurs: { [horsCat.provenance]: prix },
+        prixCatalogueHT: null,
       },
     ]);
     setHorsCat(null);
@@ -242,7 +244,7 @@ export function FormulaireDevis({
 
   function enregistrer() {
     setErreur("");
-    const sansAchat = commande ? undefined : lignes.find((l) => l.coefficient && !l.prixAchatHT);
+    const sansAchat = lignes.find((l) => l.coefficient && !l.prixAchatHT);
     if (sansAchat) return setErreur(`Indiquez le prix d'achat de ${sansAchat.reference} pour appliquer la marge.`);
     demarrer(async () => {
       const lignesSaisies = lignes.map((l) => ({
@@ -254,7 +256,8 @@ export function FormulaireDevis({
         remisePct: l.remisePct,
         prixUnitaireHT: l.prixUnitaireHT,
         provenance: l.provenance,
-        ...(commande ? {} : { prixAchatHT: l.prixAchatHT ?? null, coefficient: l.coefficient ?? null }),
+        prixAchatHT: l.prixAchatHT ?? null,
+        coefficient: l.coefficient ?? null,
       }));
       const r = commande
         ? await enregistrerCommandeAction({
@@ -362,7 +365,7 @@ export function FormulaireDevis({
                       <span className="font-mono font-medium">{p.reference}</span> — {p.designation}
                     </span>
                     <span className="shrink-0 text-xs text-slate-500">
-                      {p.prixAchatHT > 0 && !commande && `achat ${formatEuros(p.prixAchatHT)} · `}vente {formatEuros(p.prixVenteHT)} · stock{" "}
+                      {p.prixAchatHT > 0 && `achat ${formatEuros(p.prixAchatHT)} · `}vente {formatEuros(p.prixVenteHT)} · stock{" "}
                       <strong className={p.stock === 0 ? "text-red-600" : ""}>{p.stock}</strong>
                     </span>
                   </button>
@@ -382,7 +385,7 @@ export function FormulaireDevis({
             </button>
           </div>
           <div
-            className={`grid gap-3 sm:grid-cols-2 ${commande ? "xl:grid-cols-[1fr_2fr_9rem_10rem_auto]" : "xl:grid-cols-[1fr_2fr_8rem_9rem_10rem_auto]"} xl:items-end`}
+            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_2fr_8rem_9rem_10rem_auto] xl:items-end"
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -401,7 +404,7 @@ export function FormulaireDevis({
               />
             </label>
             <label className="block">
-              <span className="label">{commande ? "Désignation" : "Désignation (imprimée) *"}</span>
+              <span className="label">Désignation (imprimée) *</span>
               <input
                 value={horsCat.designation}
                 onChange={(e) => setHorsCat({ ...horsCat, designation: e.target.value })}
@@ -410,7 +413,7 @@ export function FormulaireDevis({
               />
             </label>
             <label className="block">
-              <span className="label">{commande ? "Prix vente HT (€)" : "Prix achat HT (€) *"}</span>
+              <span className="label">Prix achat HT (€) *</span>
               <input
                 value={horsCat.prix}
                 onChange={(e) => setHorsCat({ ...horsCat, prix: e.target.value })}
@@ -433,19 +436,17 @@ export function FormulaireDevis({
                 ))}
               </select>
             </label>
-            {!commande && (
-              <label className="block">
-                <span className="label">Marge *</span>
-                <select value={horsCat.coefficient} onChange={(e) => setHorsCat({ ...horsCat, coefficient: e.target.value })} className="input">
-                  <option value="">Choisir…</option>
-                  {COEFFICIENTS.map((c) => (
-                    <option key={c} value={c}>
-                      {libelleCoefficient(c)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <label className="block">
+              <span className="label">Marge *</span>
+              <select value={horsCat.coefficient} onChange={(e) => setHorsCat({ ...horsCat, coefficient: e.target.value })} className="input">
+                <option value="">Choisir…</option>
+                {COEFFICIENTS.map((c) => (
+                  <option key={c} value={c}>
+                    {libelleCoefficient(c)}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button type="button" onClick={ajouterHorsCatalogue} className="btn-primaire">
               Ajouter la ligne
             </button>
@@ -462,10 +463,9 @@ export function FormulaireDevis({
               <th>Désignation</th>
               <th className="min-w-[11rem]">Provenance</th>
               <th className="w-20">Qté</th>
-              {!commande && <th className="w-28">Achat HT (€)</th>}
-              {!commande && <th className="min-w-[9.5rem]">Marge</th>}
+              <th className="w-28">Achat HT (€)</th>
+              <th className="min-w-[9.5rem]">Marge</th>
               <th className="w-28">PU HT (€)</th>
-              {commande && <th className="w-24">Remise %</th>}
               <th className="text-right">TVA</th>
               <th className="text-right">Total HT</th>
               <th />
@@ -474,7 +474,7 @@ export function FormulaireDevis({
           <tbody>
             {lignes.length === 0 && (
               <tr>
-                <td colSpan={commande ? 9 : 10} className="py-6 text-center text-slate-500">
+                <td colSpan={10} className="py-6 text-center text-slate-500">
                   Recherchez une pièce ci-dessus pour l'ajouter.
                 </td>
               </tr>
@@ -498,7 +498,7 @@ export function FormulaireDevis({
                     value={l.provenance}
                     onChange={(e) => {
                       const provenance = e.target.value;
-                      modifier(i, commande ? { provenance } : avecMarge({ ...l, provenance, prixAchatHT: prixAchat(l, provenance) }));
+                      modifier(i, avecMarge({ ...l, provenance, prixAchatHT: prixAchat(l, provenance) }));
                     }}
                     className={`input min-w-[10.5rem] py-1 ${l.provenance === "STOCK" ? "" : "border-marine-300 bg-marine-50 font-medium text-marine-800"}`}
                     title="D'où vient la pièce : stock du magasin ou fournisseur"
@@ -523,59 +523,42 @@ export function FormulaireDevis({
                     className="input py-1"
                   />
                 </td>
-                {!commande && (
-                  <td>
-                    <ChampEuros
-                      title="Prix d'achat HT : stock magasin ou fournisseur choisi (jamais imprimé)"
-                      valeur={l.prixAchatHT ?? null}
-                      onChange={(v) => modifier(i, avecMarge({ ...l, prixAchatHT: v }))}
-                    />
-                  </td>
-                )}
-                {!commande && (
-                  <td>
-                    <select
-                      value={l.coefficient ?? (l.prixCatalogueHT != null && l.prixUnitaireHT === l.prixCatalogueHT ? "CATALOGUE" : "LIBRE")}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v === "CATALOGUE") modifier(i, { coefficient: null, prixUnitaireHT: l.prixCatalogueHT ?? l.prixUnitaireHT });
-                        else if (v === "LIBRE") modifier(i, { coefficient: null });
-                        else modifier(i, avecMarge({ ...l, coefficient: Number(v) }));
-                      }}
-                      className="input py-1"
-                      title="Marge commerciale : prix de vente = prix d'achat × coefficient"
-                    >
-                      {l.prixCatalogueHT != null && <option value="CATALOGUE">Prix catalogue</option>}
-                      {!l.coefficient && l.prixUnitaireHT !== l.prixCatalogueHT && <option value="LIBRE">Prix libre</option>}
-                      {COEFFICIENTS.map((c) => (
-                        <option key={c} value={c}>
-                          {libelleCoefficient(c)}
-                        </option>
-                      ))}
-                    </select>
-                    {!!l.coefficient && !l.prixAchatHT && <span className="text-xs text-red-700">Prix d'achat manquant</span>}
-                  </td>
-                )}
+                <td>
+                  <ChampEuros
+                    title="Prix d'achat HT : stock magasin ou fournisseur choisi (jamais imprimé)"
+                    valeur={l.prixAchatHT ?? null}
+                    onChange={(v) => modifier(i, avecMarge({ ...l, prixAchatHT: v }))}
+                  />
+                </td>
+                <td>
+                  <select
+                    value={l.coefficient ?? (l.prixCatalogueHT != null && l.prixUnitaireHT === l.prixCatalogueHT ? "CATALOGUE" : "LIBRE")}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === "CATALOGUE") modifier(i, { coefficient: null, prixUnitaireHT: l.prixCatalogueHT ?? l.prixUnitaireHT });
+                      else if (v === "LIBRE") modifier(i, { coefficient: null });
+                      else modifier(i, avecMarge({ ...l, coefficient: Number(v) }));
+                    }}
+                    className="input py-1"
+                    title="Marge commerciale : prix de vente = prix d'achat × coefficient"
+                  >
+                    {l.prixCatalogueHT != null && <option value="CATALOGUE">Prix catalogue</option>}
+                    {!l.coefficient && l.prixUnitaireHT !== l.prixCatalogueHT && <option value="LIBRE">Prix libre</option>}
+                    {COEFFICIENTS.map((c) => (
+                      <option key={c} value={c}>
+                        {libelleCoefficient(c)}
+                      </option>
+                    ))}
+                  </select>
+                  {!!l.coefficient && !l.prixAchatHT && <span className="text-xs text-red-700">Prix d'achat manquant</span>}
+                </td>
                 <td>
                   <ChampEuros
                     title="Prix de vente unitaire HT"
                     valeur={l.prixUnitaireHT}
-                    onChange={(v) => modifier(i, { prixUnitaireHT: v ?? 0, ...(commande ? {} : { coefficient: null }) })}
+                    onChange={(v) => modifier(i, { prixUnitaireHT: v ?? 0, coefficient: null })}
                   />
                 </td>
-                {commande && (
-                  <td>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.5"
-                      value={l.remisePct}
-                      onChange={(e) => modifier(i, { remisePct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
-                      className="input py-1"
-                    />
-                  </td>
-                )}
                 <td className="text-right">{l.tauxTva} %</td>
                 <td className="text-right font-medium">{formatEuros(montantLigneHT(l))}</td>
                 <td>
