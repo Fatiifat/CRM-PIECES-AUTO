@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { COEFFICIENTS, libelleCoefficient, prixAvecCoefficient } from "@/config/marges";
 import { db } from "@/lib/db";
-import { designationSansReference } from "@/lib/impression";
-import { passerEnCommande } from "@/services/commandes";
+import { designationSansReference, lignesClient } from "@/lib/impression";
+import { commandeParJeton, creerCommande, passerEnCommande } from "@/services/commandes";
 import { changerStatut, creerDevis, detailDevis, modifierDevis } from "@/services/devis";
 import { convertirEnFacture } from "@/services/factures";
 import { unClient, unProduit, viderBase } from "./helpers";
@@ -71,5 +71,24 @@ describe("Impression du devis sans référence", () => {
     expect(designationSansReference("", "X-1")).toBe("Pièce automobile");
     expect(designationSansReference("Ampoule H7 (x2)", "H7")).toBe("Ampoule H7 (x2)");
     expect(designationSansReference("Kit 12345678 complet", "1234")).toBe("Kit 12345678 complet");
+  });
+});
+
+describe("Documents du client sans référence", () => {
+  it("lignes imprimées : aucun champ confidentiel", async () => {
+    const d = await devis({ prixAchatHT: 1890, coefficient: 2, provenance: "NPS" });
+    const lignes = lignesClient((await detailDevis(d.id))!.lignes);
+    expect(Object.keys(lignes[0]).sort()).toEqual(["designation", "prixUnitaireHT", "quantite", "remisePct", "tauxTva"]);
+    expect(JSON.stringify(lignes)).not.toMatch(/REF-A|NPS|1890/); // désignation de test : « Pièce REF-A »
+  });
+
+  it("suivi public : ni référence ni prix", async () => {
+    const c = await unClient();
+    const p = await unProduit("REF-A", 5, 5000);
+    const cmd = await creerCommande({ clientId: c.id, lignes: [{ produitId: p.id, quantite: 2 }] });
+    const suivi = await commandeParJeton(cmd.jetonSuivi);
+    expect(suivi!.lignes).toEqual([{ designation: "Pièce", quantite: 2 }]);
+    expect(JSON.stringify(suivi)).not.toMatch(/REF-A|5000/);
+    expect(await commandeParJeton("inconnu")).toBeNull();
   });
 });

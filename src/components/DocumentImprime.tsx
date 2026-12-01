@@ -4,7 +4,6 @@ import { formatEuros, montantLigneHT, recapTva } from "@/lib/montants";
 import { BoutonImprimer } from "./BoutonImprimer";
 
 type Ligne = {
-  reference: string;
   designation: string;
   quantite: number;
   prixUnitaireHT: number;
@@ -14,7 +13,8 @@ type Ligne = {
 
 /**
  * Mise en page A4 commune au devis et à la facture.
- * sansReference (devis) : seulement désignation, quantité et prix, pour que le client ne retrouve pas la pièce ailleurs.
+ * Jamais de référence, pour que le client ne retrouve pas la pièce ailleurs (voir lignesClient).
+ * simple (devis) : sans colonne remise ; la facture la garde, car une remise accordée doit y figurer.
  */
 export function DocumentImprime(p: {
   titre: string;
@@ -29,9 +29,9 @@ export function DocumentImprime(p: {
   totalTVA: number;
   totalTTC: number;
   piedDePage: string;
-  sansReference?: boolean;
+  simple?: boolean;
 }) {
-  const complet = !p.sansReference;
+  const complet = !p.simple;
   const colonneTva = complet || new Set(p.lignes.map((l) => l.tauxTva)).size > 1;
   return (
     <div className="mx-auto max-w-[210mm] bg-white p-8 text-sm text-marine-950 print:p-0">
@@ -73,7 +73,6 @@ export function DocumentImprime(p: {
       <table className="mb-4 w-full border-collapse">
         <thead>
           <tr className="border-b-2 border-marine-900 text-left text-xs uppercase">
-            {complet && <th className="py-1">Référence</th>}
             <th className="py-1">Désignation</th>
             <th className="py-1 text-right">Qté</th>
             <th className="py-1 text-right">PU HT</th>
@@ -85,7 +84,6 @@ export function DocumentImprime(p: {
         <tbody>
           {p.lignes.map((l, i) => (
             <tr key={i} className="border-b border-slate-200">
-              {complet && <td className="py-1 font-mono">{l.reference}</td>}
               <td className="py-1">{l.designation}</td>
               <td className="py-1 text-right">{l.quantite}</td>
               {/* Sans colonne remise, le prix unitaire affiché est net */}

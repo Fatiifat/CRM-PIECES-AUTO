@@ -79,10 +79,7 @@ export default async function SuiviCommande({ params }: { params: Promise<{ jeto
           <ul className="divide-y divide-slate-100 text-sm">
             {c.lignes.map((l, i) => (
               <li key={i} className="flex justify-between gap-3 py-2">
-                <span>
-                  {l.designation}
-                  <span className="block font-mono text-xs text-slate-500">{l.reference}</span>
-                </span>
+                <span>{l.designation}</span>
                 <span className="shrink-0 tabular-nums">× {l.quantite}</span>
               </li>
             ))}

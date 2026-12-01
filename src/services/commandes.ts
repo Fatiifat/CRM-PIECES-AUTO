@@ -5,6 +5,7 @@ import { ErreurMetier } from "@/lib/erreurs";
 import { calculerTotaux } from "@/lib/montants";
 import { ajouterJours } from "@/lib/format";
 import { libelleStatut, provenanceValide } from "@/config/statuts";
+import { designationSansReference } from "@/lib/impression";
 import { tracer } from "./journal";
 import { prochainNumero } from "./numerotation";
 import { trouverParCode } from "./produits";
@@ -486,9 +487,9 @@ export async function livreursDisponibles() {
   return u.map((x) => x.nom);
 }
 
-/** Page publique de suivi (QR code) : uniquement les infos utiles au client. */
+/** Page publique de suivi (QR code) : uniquement les infos utiles au client, sans prix ni référence. */
 export async function commandeParJeton(jeton: string) {
-  return db.commande.findUnique({
+  const c = await db.commande.findUnique({
     where: { jetonSuivi: jeton },
     select: {
       numero: true,
@@ -501,4 +502,9 @@ export async function commandeParJeton(jeton: string) {
       lignes: { select: { reference: true, designation: true, quantite: true } },
     },
   });
+  if (!c) return null;
+  return {
+    ...c,
+    lignes: c.lignes.map((l) => ({ designation: designationSansReference(l.designation, l.reference), quantite: l.quantite })),
+  };
 }

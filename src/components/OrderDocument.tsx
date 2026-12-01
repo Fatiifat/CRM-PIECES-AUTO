@@ -2,13 +2,14 @@ import { Wrench } from "lucide-react";
 import { BOUTIQUE } from "@/config/boutique";
 import { libelleStatut } from "@/config/statuts";
 import { formatDate, formatDateHeure } from "@/lib/format";
+import { designationSansReference } from "@/lib/impression";
 import { formatEuros, montantLigneHT } from "@/lib/montants";
 import type { Alerte as AlerteType } from "@/services/commandes";
 import { Alerte, StatusBadge } from "./ui";
 
 type LigneDoc = { id: string; reference: string; designation: string; quantite: number; prixUnitaireHT: number; remisePct: number; tauxTva: number; provenance: string };
 
-/** Bon de commande : même rendu à l'écran et à l'impression. */
+/** Bon de commande. À l'écran : références et alertes (équipe). À l'impression (client) : ni l'un ni l'autre. */
 export function OrderDocument({
   c,
   alertes,
@@ -133,7 +134,7 @@ export function OrderDocument({
 
         {/* Alertes */}
         {alertes.length > 0 && (
-          <div className="space-y-2">
+          <div className="space-y-2 print:hidden">
             {alertes.map((a) => (
               <Alerte key={a.texte} niveau={a.niveau}>
                 {a.texte}
@@ -150,7 +151,7 @@ export function OrderDocument({
               <thead>
                 <tr>
                   <th className="w-10">#</th>
-                  <th>Référence</th>
+                  <th className="print:hidden">Référence</th>
                   <th>Désignation</th>
                   <th className="print:hidden">Provenance</th>
                   <th className="text-right">Qté</th>
@@ -162,9 +163,10 @@ export function OrderDocument({
                 {c.lignes.map((l, i) => (
                   <tr key={l.id}>
                     <td className="text-slate-400 tabular-nums">{i + 1}</td>
-                    <td className="font-mono">{l.reference}</td>
+                    <td className="font-mono print:hidden">{l.reference}</td>
                     <td className="min-w-48">
-                      <span className="line-clamp-2">{l.designation}</span>
+                      <span className="line-clamp-2 print:hidden">{l.designation}</span>
+                      <span className="hidden print:inline">{designationSansReference(l.designation, l.reference)}</span>
                     </td>
                     <td className="print:hidden">
                       <StatusBadge famille="provenance" statut={l.provenance} />

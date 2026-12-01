@@ -3,6 +3,7 @@ import { DocumentImprime } from "@/components/DocumentImprime";
 import { BOUTIQUE } from "@/config/boutique";
 import { exigerUtilisateur } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+import { lignesClient } from "@/lib/impression";
 import { formatEuros, resteAPayer } from "@/lib/montants";
 import { detailFacture } from "@/services/factures";
 
@@ -31,7 +32,7 @@ export default async function ImpressionFacture({ params }: { params: Promise<{ 
       clientNom={f.clientNom}
       clientAdresse={f.clientAdresse}
       vehicule={v ? `${v.marque} ${v.modele}${v.immatriculation ? ` — ${v.immatriculation}` : ""}` : null}
-      lignes={f.lignes}
+      lignes={lignesClient(f.lignes)}
       totalHT={f.totalHT}
       totalTVA={f.totalTVA}
       totalTTC={f.totalTTC}
