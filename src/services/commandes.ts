@@ -366,18 +366,25 @@ export async function planifierLivraison(id: string, p: { livreur: string; date:
   });
 }
 
+/** Raison enregistrée quand le vendeur clique « Pas livrée » sans en choisir une. */
+export const MOTIF_NON_PRECISE = "Raison non précisée";
+
 /**
- * Page « Livraisons » : un clic marque la commande livrée ou non livrée.
- * Si elle n'était pas encore partie, elle part d'abord avec la personne connectée comme livreur.
+ * Page « Livraisons » : un clic marque la commande livrée ou non livrée, quelle que soit son étape.
+ * Les étapes intermédiaires (préparation, prête, départ avec la personne connectée comme livreur) sont passées
+ * automatiquement et restent tracées dans le journal.
  */
 export async function terminerLivraison(id: string, p: { livree: boolean; motif?: string; utilisateur: string; date?: Date }) {
-  if (!p.livree && !p.motif?.trim()) throw new ErreurMetier("Indiquez pourquoi la livraison n'a pas pu se faire.");
-  const c = await db.commande.findUnique({ where: { id }, select: { statut: true, dateLivraisonPrevue: true } });
+  const c = await db.commande.findUnique({ where: { id }, select: { statut: true, modeRemise: true, dateLivraisonPrevue: true } });
   if (!c) throw new ErreurMetier("Commande introuvable.");
+  if (c.modeRemise !== "LIVRAISON") throw new ErreurMetier("Cette commande n'est pas à livrer.");
   const date = p.date ?? new Date();
+  const etapes: StatutCommande[] = c.statut === "NOUVELLE" ? ["EN_PREPARATION", "PRETE"] : c.statut === "EN_PREPARATION" ? ["PRETE"] : [];
+  for (const s of etapes) await changerStatutCommande(id, s, { utilisateur: p.utilisateur, date });
   // La date prévue saisie par le vendeur est conservée
   if (c.statut !== "EN_LIVRAISON") await planifierLivraison(id, { livreur: p.utilisateur, date: c.dateLivraisonPrevue ?? date });
-  return changerStatutCommande(id, p.livree ? "LIVREE" : "ECHEC_LIVRAISON", { motif: p.motif, utilisateur: p.utilisateur, date });
+  const motif = p.livree ? undefined : p.motif?.trim() || MOTIF_NON_PRECISE;
+  return changerStatutCommande(id, p.livree ? "LIVREE" : "ECHEC_LIVRAISON", { motif, utilisateur: p.utilisateur, date });
 }
 
 /** Dates saisies par le vendeur sur une commande, avec leur libellé pour le journal. */
@@ -487,15 +494,15 @@ export async function detailCommande(id: string) {
   return { ...c, reservees: await quantitesReservees(ids, c) };
 }
 
-/** Statuts d'une livraison prête à partir ou partie (compteur rouge « Livraisons »). */
-export const STATUTS_A_LIVRER = ["PRETE", "EN_LIVRAISON", "ECHEC_LIVRAISON"];
+/** Commande en livraison pas encore livrée, quelle que soit son étape (compteur rouge « Livraisons »). */
+export const STATUTS_A_LIVRER = ["NOUVELLE", "EN_PREPARATION", "PRETE", "EN_LIVRAISON", "ECHEC_LIVRAISON"];
 
-/** Page « Livraisons » : commandes pro pas encore livrées, et celles livrées depuis `depuis`. */
+/** Page « Livraisons » : commandes pro pas encore livrées (date prévue la plus proche d'abord), et celles livrées depuis `depuis`. */
 export async function livraisons(depuis: Date) {
-  const inclure = { client: true, _count: { select: { lignes: true } } } as const;
-  const [enCours, livrees] = await Promise.all([
+  const inclure = { client: true } as const;
+  const [aLivrer, livrees] = await Promise.all([
     db.commande.findMany({
-      where: { modeRemise: "LIVRAISON", statut: { in: ["NOUVELLE", "EN_PREPARATION", ...STATUTS_A_LIVRER] } },
+      where: { modeRemise: "LIVRAISON", statut: { in: STATUTS_A_LIVRER } },
       include: inclure,
       orderBy: [{ dateLivraisonPrevue: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
     }),
@@ -505,11 +512,7 @@ export async function livraisons(depuis: Date) {
       orderBy: { dateLivraison: "desc" },
     }),
   ]);
-  return {
-    aLivrer: enCours.filter((c) => STATUTS_A_LIVRER.includes(c.statut)),
-    enPreparation: enCours.filter((c) => !STATUTS_A_LIVRER.includes(c.statut)),
-    livrees,
-  };
+  return { aLivrer, livrees };
 }
 
 /** Page publique de suivi (QR code) : uniquement les infos utiles au client, sans prix ni référence. */

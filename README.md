@@ -68,7 +68,7 @@ Barre latérale bleu nuit `#1B2A4A`, entrée active en orange `#F0763A` avec un 
 - Autres alertes (calculées à l'affichage) : référence inconnue au catalogue (commande API, à relier à un article), prix à 0 €, adresse manquante ou non localisée, stock insuffisant.
 - Le bon de commande comporte un QR code « Suivi commande » qui ouvre la page publique `/suivi/<jeton>`, sans connexion et sans les prix. Si l'application est derrière un nom de domaine, mettre `PUBLIC_URL` dans `.env`.
 - Facturation depuis la commande : mêmes règles que pour un devis (stock contrôlé et décrémenté, numéro FA continu).
-- Livraison : réservée aux clients pro (champ « Entreprise » rempli). Une seule page « Livraisons » : commandes à livrer (appeler, itinéraire Google Maps, boutons « Livrée » / « Pas livrée » avec la raison), en préparation, et livrées du jour. Le livreur enregistré est la personne connectée qui clique.
+- Livraison : réservée aux clients pro (champ « Entreprise » rempli). Une seule page « Livraisons » : un tableau des commandes à livrer (date prévue, en retard en rouge, client, adresse) avec deux boutons « Livrée » / « Pas livrée » (raison facultative), utilisables à n'importe quelle étape ; puis les livrées des 7 derniers jours. Le livreur enregistré est la personne connectée qui clique.
 
 ## Après-vente et caisse
 

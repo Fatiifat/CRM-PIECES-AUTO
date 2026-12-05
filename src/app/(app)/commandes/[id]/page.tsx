@@ -47,7 +47,7 @@ export default async function DetailCommande({
   // Pièces « stock magasin » pas encore toutes en rayon : la facture attend la réception
   const stockManquant = alertes.filter((a) => a.texte.startsWith("Stock insuffisant"));
   const piece = etatPiece(c);
-  const livrable =c.modeRemise === "LIVRAISON" && STATUTS_A_LIVRER.includes(c.statut);
+  const livrable = c.modeRemise === "LIVRAISON" && STATUTS_A_LIVRER.includes(c.statut);
 
   return (
     <div>

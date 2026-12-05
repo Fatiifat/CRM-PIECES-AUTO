@@ -135,18 +135,17 @@ describe("Commandes", () => {
     expect(livree.motifEchec).toBeNull();
   });
 
-  it("page Livraisons : « Livrée » en un clic, « Pas livrée » avec la raison puis relivrable", async () => {
+  it("page Livraisons : « Livrée » / « Pas livrée » en un clic, à n'importe quelle étape", async () => {
     const c = await unClient();
     await db.client.update({ where: { id: c.id }, data: { entreprise: "Garage Dupont" } });
     const p = await unProduit("REF-L", 10);
-    const cmd = await creerCommande({ clientId: c.id, modeRemise: "LIVRAISON", adresseLivraison: "1 rue X", lignes: [{ produitId: p.id, quantite: 1 }] });
-    await expect(terminerLivraison(cmd.id, { livree: true, utilisateur: "Karim" })).rejects.toThrow(/prête/); // pas encore prête
-    await changerStatutCommande(cmd.id, "EN_PREPARATION");
-    await changerStatutCommande(cmd.id, "PRETE");
+    const nouvelle = () => creerCommande({ clientId: c.id, modeRemise: "LIVRAISON", adresseLivraison: "1 rue X", lignes: [{ produitId: p.id, quantite: 1 }] });
+    const cmd = await nouvelle();
+    expect((await livraisons(new Date(0))).aLivrer.map((x) => x.id)).toEqual([cmd.id]); // listée dès sa création
 
-    await expect(terminerLivraison(cmd.id, { livree: false, utilisateur: "Karim" })).rejects.toThrow(/pourquoi/);
-    const ratee = await terminerLivraison(cmd.id, { livree: false, motif: "Garage fermé", utilisateur: "Karim" });
-    expect(ratee.statut).toBe("ECHEC_LIVRAISON");
+    // « Pas livrée » sans raison choisie : enregistrée quand même, la commande reste à livrer
+    const ratee = await terminerLivraison(cmd.id, { livree: false, utilisateur: "Karim" });
+    expect(ratee).toMatchObject({ statut: "ECHEC_LIVRAISON", motifEchec: "Raison non précisée" });
     expect((await livraisons(new Date(0))).aLivrer.map((x) => x.id)).toEqual([cmd.id]);
 
     const ok = await terminerLivraison(cmd.id, { livree: true, utilisateur: "Julie" });
@@ -154,6 +153,12 @@ describe("Commandes", () => {
     const l = await livraisons(new Date(0));
     expect(l.aLivrer).toHaveLength(0);
     expect(l.livrees.map((x) => [x.id, x.livreur])).toEqual([[cmd.id, "Julie"]]);
+
+    // Directement « Livrée » depuis une commande toute neuve : les étapes sont passées et tracées
+    const directe = await nouvelle();
+    expect((await terminerLivraison(directe.id, { livree: true, utilisateur: "Karim" })).statut).toBe("LIVREE");
+    const retrait = await creerCommande({ clientId: c.id, lignes: [{ produitId: p.id, quantite: 1 }] });
+    await expect(terminerLivraison(retrait.id, { livree: true, utilisateur: "Karim" })).rejects.toThrow(/pas à livrer/);
   });
 
   it("remis en main propre à tout moment avant la remise, même pour une commande à livrer", async () => {
