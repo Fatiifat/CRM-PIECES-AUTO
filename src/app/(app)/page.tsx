@@ -9,6 +9,7 @@ import { STATUTS } from "@/config/statuts";
 import { expirerDevisPerimes, relancesAFaire, STATUTS_OUVERTS } from "@/services/devis";
 import { AVEC_SOLDE } from "@/services/factures";
 import { rechercherProduits } from "@/services/produits";
+import { chiffresDuJour, minuitParis } from "@/services/kpi";
 
 export default async function TableauDeBord({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
   const { erreur } = await searchParams;
@@ -16,8 +17,9 @@ export default async function TableauDeBord({ searchParams }: { searchParams: Pr
   await expirerDevisPerimes();
 
   const maintenant = new Date();
-  const debutMois = new Date(maintenant.getFullYear(), maintenant.getMonth(), 1);
-  const [relances, alertes, aFacturer, impayees, nbOuverts, facturesMois] = await Promise.all([
+  const debutMois = minuitParis(maintenant, true);
+  const [jour, relances, alertes, aFacturer, impayees, nbOuverts, facturesMois] = await Promise.all([
+    chiffresDuJour(maintenant),
     relancesAFaire(),
     rechercherProduits("", { alerte: true, tri: "stock", limite: 8 }),
     db.devis.findMany({ where: { statut: "ACCEPTE" }, include: { client: true }, orderBy: { updatedAt: "asc" } }),
@@ -51,10 +53,40 @@ export default async function TableauDeBord({ searchParams }: { searchParams: Pr
         <p className="text-sm font-medium text-accent first-letter:uppercase">{date}</p>
         <h1 className="mt-1 text-[28px]">KPI Dashboard</h1>
         <p className="mt-1 text-sm text-slate-500">
-          {salutation}, {u.nom.split(" ")[0]}. Les chiffres du mois et ce qui demande votre attention aujourd'hui.
+          {salutation}, {u.nom.split(" ")[0]}. Les chiffres du jour, du mois et ce qui demande votre attention.
         </p>
       </div>
       <Messages erreur={erreur} />
+
+      <section>
+        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Aujourd'hui</h2>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Indicateur
+            titre="Facturé aujourd'hui"
+            valeur={formatEuros(jour.factures.totalTTC)}
+            detail={`${jour.factures.nombre} facture(s) TTC`}
+            icone={Receipt}
+            href="/factures"
+          />
+          <Indicateur
+            titre="Encaissé aujourd'hui"
+            valeur={formatEuros(jour.encaisse.total)}
+            detail={jour.encaisse.parMode.length ? jour.encaisse.parMode.map((e) => `${e.mode} ${formatEuros(e.montant)}`).join(" · ") : "Aucun paiement enregistré"}
+            icone={Wallet}
+            href="/caisse"
+          />
+          <Indicateur
+            titre="Commandes du jour"
+            valeur={jour.commandes.nombre}
+            detail={formatEuros(jour.commandes.totalTTC) + " TTC"}
+            icone={ShoppingCart}
+            href="/commandes"
+          />
+          <Indicateur titre="Devis du jour" valeur={jour.devis.nombre} detail={formatEuros(jour.devis.totalTTC) + " TTC"} icone={FileText} href="/devis" />
+        </div>
+      </section>
+
+      <h2 className="-mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Ce mois-ci</h2>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Indicateur titre="Commandes du mois" valeur={commandesMois.length} detail={formatEuros(caCommandes) + " TTC"} icone={ShoppingCart} href="/commandes" />
@@ -64,7 +96,7 @@ export default async function TableauDeBord({ searchParams }: { searchParams: Pr
           valeur={tauxReussite === null ? "—" : `${tauxReussite} %`}
           detail={`${nbLivr.LIVREE ?? 0} livrée(s), ${nbLivr.ECHEC_LIVRAISON ?? 0} échec(s) ce mois`}
           icone={Truck}
-          href="/supervision-livraison"
+          href="/livraisons"
           accent={(nbLivr.ECHEC_LIVRAISON ?? 0) > 0}
         />
         <Indicateur titre="Facturé ce mois-ci" valeur={formatEuros(caMois)} detail={`${facturesMois.length} facture(s) TTC`} icone={Receipt} href="/factures" />

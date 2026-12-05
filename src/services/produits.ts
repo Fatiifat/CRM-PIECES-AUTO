@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { CIBLES, filtreRecherche } from "@/lib/recherche";
 import { PROVENANCES } from "@/config/statuts";
 import { ErreurMetier } from "@/lib/erreurs";
 import { CATEGORIES } from "@/config/categories";
@@ -156,22 +157,9 @@ export async function rechercherProduits(
   q = "",
   options: { alerte?: boolean; categorie?: string; tri?: string; limite?: number } = {},
 ) {
-  const t = q.trim();
   return db.produit.findMany({
     where: {
-      ...(t
-        ? {
-            OR: [
-              { reference: { contains: t.toUpperCase() } },
-              { codeBarre: { contains: normaliserCode(t) ?? t } },
-              { designation: { contains: t } },
-              { marque: { contains: t } },
-              { emplacement: { contains: t.toUpperCase() } },
-              { compatibilite: { contains: t } },
-              { categorie: { contains: t } },
-            ],
-          }
-        : {}),
+      ...(await filtreRecherche(q, CIBLES.produits)),
       ...(options.categorie ? { categorie: options.categorie === "AUCUNE" ? null : options.categorie } : {}),
       ...(options.alerte ? { stock: { lte: db.produit.fields.seuilAlerte } } : {}),
     },

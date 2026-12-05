@@ -60,7 +60,6 @@ model Client {
   retours        Retour[]
   avoirs         Avoir[]
   remboursements Remboursement[]
-  messages       Message[]
 
   @@index([nom])
   @@index([telephone])
@@ -108,7 +107,7 @@ model Produit {
   @@index([designation])
 }
 
-// Prix d'achat d'une pièce chez chaque fournisseur (Safa, Autopartner, NPS, DCA…)
+// Prix d'achat d'une pièce chez chaque fournisseur (Safa, Autopartner, NPS, DCA, Exadis…)
 model PrixFournisseur {
   id          String   @id @default(cuid())
   produitId   String
@@ -233,7 +232,7 @@ model Facture {
 model Commande {
   id                   String          @id @default(cuid())
   numero               String          @unique // CMD-202611-0001 (continu par mois)
-  source               String          @default("MANUELLE") // MANUELLE | API | ECOMMERCE
+  source               String          @default("MANUELLE") // MANUELLE | API
   referenceClient      String? // n° de commande web, bon de commande du client…
   statut               String          @default("NOUVELLE") // voir src/config/statuts.ts
   clientId             String
@@ -247,7 +246,9 @@ model Commande {
   longitude            Float?
   dateEnvoiPreparation DateTime?
   livreur              String? // nom de l'utilisateur qui livre
-  dateLivraisonPrevue  DateTime?
+  dateLivraisonPrevue  DateTime? // date de livraison de la pièce au client (saisie par le vendeur)
+  dateArriveePrevue    DateTime? // pièce pas en stock : arrivée en magasin prévue (fournisseur)
+  dateArriveePiece     DateTime? // pièce arrivée en magasin (fournisseur)
   ordreTournee         Int?
   dateLivraison        DateTime?
   motifEchec           String?
@@ -268,7 +269,6 @@ model Commande {
   retours              Retour[]
   avoirs               Avoir[]
   remboursements       Remboursement[]
-  messages             Message[]
 
   @@index([statut])
   @@index([clientId, createdAt])
@@ -358,25 +358,6 @@ model Remboursement {
   dateEffectue DateTime?
   creePar      String?
   createdAt    DateTime  @default(now())
-}
-
-// ---------- Messagerie ----------
-
-model Message {
-  id         String    @id @default(cuid())
-  expediteur String
-  email      String?
-  canal      String    @default("EMAIL") // EMAIL | SITE | TELEPHONE
-  sujet      String
-  contenu    String
-  lu         Boolean   @default(false)
-  clientId   String?
-  client     Client?   @relation(fields: [clientId], references: [id])
-  commandeId String?
-  commande   Commande? @relation(fields: [commandeId], references: [id])
-  date       DateTime  @default(now())
-
-  @@index([lu])
 }
 
 // ---------- Caisse ----------

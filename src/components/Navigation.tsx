@@ -11,10 +11,6 @@ import {
   FileMinus,
   FileText,
   Landmark,
-  Mail,
-  Map,
-  MonitorDot,
-  PackageCheck,
   PackagePlus,
   Receipt,
   RotateCcw,
@@ -28,7 +24,7 @@ import {
 } from "lucide-react";
 
 /** Clés des compteurs rouges (éléments en attente), calculés dans le layout. */
-export type Compteurs = Partial<Record<"aLivrer" | "regularisation" | "retours" | "remboursements" | "messages", number>>;
+export type Compteurs = Partial<Record<"aLivrer" | "regularisation" | "retours" | "remboursements", number>>;
 
 type Lien = { href: string; label: string; icone: LucideIcon; compteur?: keyof Compteurs };
 
@@ -37,15 +33,13 @@ export const GROUPES: { titre: string; liens: Lien[] }[] = [
     titre: "Commercial",
     liens: [
       { href: "/commandes", label: "Commandes", icone: ShoppingCart },
-      { href: "/a-livrer", label: "À livrer", icone: PackageCheck, compteur: "aLivrer" },
-      { href: "/supervision-livraison", label: "Supervision livraison", icone: MonitorDot },
+      { href: "/livraisons", label: "Livraisons", icone: Truck, compteur: "aLivrer" },
       { href: "/devis", label: "Devis", icone: FileText },
       { href: "/factures", label: "Factures", icone: Receipt },
       { href: "/regularisation", label: "Régularisation paiements", icone: Wallet, compteur: "regularisation" },
       { href: "/retours", label: "Retours", icone: RotateCcw, compteur: "retours" },
       { href: "/avoirs", label: "Avoirs", icone: FileMinus },
       { href: "/remboursements", label: "Remboursements", icone: Undo2, compteur: "remboursements" },
-      { href: "/messagerie", label: "Messagerie", icone: Mail, compteur: "messages" },
       { href: "/clients", label: "Clients", icone: Users },
     ],
   },
@@ -56,8 +50,6 @@ export const GROUPES: { titre: string; liens: Lien[] }[] = [
       { href: "/stock/entree", label: "Réception (saisie terrain)", icone: ScanLine },
       { href: "/produits/nouveau", label: "Créer un article", icone: PackagePlus },
       { href: "/stock/inventaire", label: "Inventaire", icone: ClipboardCheck },
-      { href: "/livraison", label: "Livraison", icone: Truck },
-      { href: "/carte-tournee", label: "Carte de tournée", icone: Map },
       { href: "/produits", label: "Catalogue articles", icone: ClipboardList },
     ],
   },

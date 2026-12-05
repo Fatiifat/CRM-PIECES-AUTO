@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { creerAvoirAction, creerRemboursementAction } from "@/app/actions/apres-vente";
 import { Messages, PageHeader, StatusBadge, TitreCarte, Vide } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -7,16 +8,16 @@ import { formatEuros, tropPercu } from "@/lib/montants";
 import { AVEC_SOLDE, MODES_PAIEMENT } from "@/services/factures";
 import { exigerUtilisateur } from "@/lib/auth";
 
-export default async function Avoirs({ searchParams }: { searchParams: Promise<{ erreur?: string; ok?: string; factureId?: string }> }) {
+export default async function Avoirs({ searchParams }: { searchParams: Promise<{ erreur?: string; ok?: string; factureId?: string; q?: string }> }) {
   await exigerUtilisateur();
-  const { erreur, ok, factureId } = await searchParams;
-  const [avoirs, factures] = await Promise.all([
+  const { erreur, ok, factureId, q } = await searchParams;
+  const [avoirs, facture] = await Promise.all([
     db.avoir.findMany({
       include: { client: true, facture: { include: AVEC_SOLDE }, retour: { select: { id: true, numero: true } }, remboursements: true },
       orderBy: { createdAt: "desc" },
       take: 200,
     }),
-    db.facture.findMany({ select: { id: true, numero: true, clientNom: true, totalTTC: true }, orderBy: { numero: "desc" }, take: 100 }),
+    factureId ? db.facture.findUnique({ where: { id: factureId }, select: { id: true, numero: true, clientNom: true, totalTTC: true } }) : null,
   ]);
 
   return (
@@ -46,7 +47,7 @@ export default async function Avoirs({ searchParams }: { searchParams: Promise<{
                   const prevu = a.remboursements.reduce((s, r) => s + r.montant, 0);
                   const remboursable = a.facture ? Math.min(a.montantTTC - prevu, tropPercu(a.facture)) : 0;
                   return (
-                    <tr key={a.id}>
+                    <tr key={a.id} className={q && a.numero === q ? "bg-orange-50" : undefined}>
                       <td className="font-mono font-semibold">{a.numero}</td>
                       <td>{formatDate(a.createdAt)}</td>
                       <td>
@@ -98,19 +99,18 @@ export default async function Avoirs({ searchParams }: { searchParams: Promise<{
         <section className="carte">
           <TitreCarte titre="Nouvel avoir sur facture" />
           <form action={creerAvoirAction} className="space-y-3">
-            <label className="block">
-              <span className="label">Facture *</span>
-              <select name="factureId" required defaultValue={factureId ?? ""} className="input">
-                <option value="" disabled>
-                  Choisir…
-                </option>
-                {factures.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.numero} — {f.clientNom} ({formatEuros(f.totalTTC)})
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="block">
+              <span className="label">Facture * (n° ou client, puis choisir)</span>
+              <ChampSuggestions
+                type="factures"
+                mode="choisir"
+                champId="factureId"
+                required
+                idInitial={facture?.id}
+                defaultValue={facture ? `${facture.numero} — ${facture.clientNom} · ${formatEuros(facture.totalTTC)}` : ""}
+                placeholder="Ex. FA-2026, Dupont…"
+              />
+            </div>
             <label className="block">
               <span className="label">Montant TTC (€) *</span>
               <input name="montant" required className="input" placeholder="0,00" />

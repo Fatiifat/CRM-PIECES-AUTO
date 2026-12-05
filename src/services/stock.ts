@@ -2,6 +2,7 @@
 // Règle : le champ Produit.stock ne change JAMAIS sans un MouvementStock associé.
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { CIBLES, filtreRecherche } from "@/lib/recherche";
 import { ErreurMetier } from "@/lib/erreurs";
 import { trouverParCode } from "./produits";
 
@@ -137,19 +138,10 @@ export async function sortieStockFacture(
 }
 
 export async function journalMouvements(filtre: { type?: string; q?: string } = {}, limite = 300) {
-  const t = filtre.q?.trim();
   return db.mouvementStock.findMany({
     where: {
       ...(filtre.type ? { type: filtre.type } : {}),
-      ...(t
-        ? {
-            OR: [
-              { produit: { reference: { contains: t.toUpperCase() } } },
-              { produit: { designation: { contains: t } } },
-              { motif: { contains: t } },
-            ],
-          }
-        : {}),
+      ...(await filtreRecherche(filtre.q, CIBLES.mouvements)),
     },
     include: { produit: true },
     orderBy: { date: "desc" },

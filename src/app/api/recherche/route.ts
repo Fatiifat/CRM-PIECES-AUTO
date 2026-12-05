@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { utilisateurCourant } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { formatEuros } from "@/lib/montants";
-import { rechercherClients } from "@/services/clients";
 import { disponible, quantitesReservees } from "@/services/reservations";
 import { prixFournisseursPar, rechercherProduits, trouverParCode } from "@/services/produits";
+import { rechercherDocuments, rechercherSources } from "@/services/suggestions";
 
-// Recherche globale (barre du haut) et recherche de produits (formulaire de devis : ?type=produits)
+// Recherche globale (barre du haut : pièces, clients, tous les documents, API connectées)
+// et recherche de produits (formulaire de devis : ?type=produits)
 export async function GET(req: Request) {
   const u = await utilisateurCourant();
   if (!u || u.doitChangerMotDePasse) return NextResponse.json({ erreur: "Non connecté" }, { status: 401 });
@@ -31,15 +31,8 @@ export async function GET(req: Request) {
     return NextResponse.json({ produits: produits.map((p) => ({ ...p, stock: disponible(p.stock, reserve[p.id]), prixFournisseurs: prix[p.id] ?? {} })) });
   }
 
-  const [clients, devis, factures] = await Promise.all([
-    rechercherClients(q, 6),
-    db.devis.findMany({
-      where: { numero: { contains: q.toUpperCase() } },
-      include: { client: true },
-      take: 5,
-    }),
-    db.facture.findMany({ where: { numero: { contains: q.toUpperCase() } }, take: 5 }),
-  ]);
+  // Une seule liste complète : CRM et fournisseurs connectés interrogés en même temps (attente max DELAI_SOURCE_MS)
+  const [documents, externes] = await Promise.all([rechercherDocuments(q), rechercherSources(q)]);
 
   const resultats = [
     ...produits.map((p) => ({
@@ -48,16 +41,8 @@ export async function GET(req: Request) {
       detail: `${p.categorie ? `${p.categorie} · ` : ""}Disponible : ${disponible(p.stock, reserve[p.id])} / ${p.stock}${p.emplacement ? ` · Empl. ${p.emplacement}` : ""} · ${formatEuros(p.prixVenteHT)} HT`,
       href: `/produits/${p.id}`,
     })),
-    ...clients.map((c) => ({
-      type: "Client",
-      titre: c.entreprise ? `${c.nom} (${c.entreprise})` : c.nom,
-      detail: [c.telephone, ...c.vehicules.map((v) => `${v.marque} ${v.modele} ${v.immatriculation ?? ""}`)]
-        .filter(Boolean)
-        .join(" · "),
-      href: `/clients/${c.id}`,
-    })),
-    ...devis.map((d) => ({ type: "Devis", titre: d.numero, detail: d.client.nom, href: `/devis/${d.id}` })),
-    ...factures.map((f) => ({ type: "Facture", titre: f.numero, detail: f.clientNom, href: `/factures/${f.id}` })),
+    ...externes,
+    ...documents,
   ];
   return NextResponse.json({ resultats });
 }

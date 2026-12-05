@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { BadgeStatut, EnTete, Vide } from "@/components/ui";
 import { formatDate } from "@/lib/format";
 import { formatEuros } from "@/lib/montants";
@@ -31,7 +32,7 @@ export default async function PageDevis({
         </Link>
       </EnTete>
       <form className="mb-4 flex flex-wrap gap-2">
-        <input name="q" defaultValue={q} placeholder="N° devis, client, immatriculation…" className="input max-w-md" />
+        <ChampSuggestions type="devis" name="q" defaultValue={q} placeholder="N° devis, client, immatriculation…" className="w-full max-w-md" />
         <select name="statut" defaultValue={statut ?? ""} className="input w-auto">
           <option value="">Tous les statuts</option>
           {Object.entries(LIBELLES_STATUT).map(([v, l]) => (

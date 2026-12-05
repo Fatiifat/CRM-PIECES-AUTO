@@ -10,9 +10,6 @@ export const BOUTIQUE = {
   siret: "000 000 000 00000",
   tvaIntra: "FR00000000000",
   formeJuridique: "SARL au capital de 10 000 €",
-  // Point de départ des tournées de livraison (TODO : coordonnées exactes de la boutique)
-  latitude: 50.6292,
-  longitude: 3.0573,
   validiteDevisJours: 30,
   delaiPaiementJours: 30,
   mentionsFacture:

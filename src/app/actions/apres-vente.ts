@@ -1,6 +1,5 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { exigerUtilisateur } from "@/lib/auth";
 import { echec, succes, texte } from "@/lib/actions";
 import { versCentimes } from "@/lib/montants";
@@ -9,7 +8,6 @@ import {
   creerRemboursement,
   creerRetour,
   effectuerRemboursement,
-  marquerMessage,
   recevoirRetour,
   refuserRetour,
 } from "@/services/apres-vente";
@@ -94,11 +92,4 @@ export async function effectuerRemboursementAction(id: string) {
     echec("/remboursements", e);
   }
   succes("/remboursements", "Remboursement effectué (sortie de caisse enregistrée).");
-}
-
-export async function marquerMessageAction(id: string, lu: boolean) {
-  await exigerUtilisateur();
-  await marquerMessage(id, lu);
-  redirect("/messagerie"); // l'ouverture du message le remarquerait comme lu
-
 }

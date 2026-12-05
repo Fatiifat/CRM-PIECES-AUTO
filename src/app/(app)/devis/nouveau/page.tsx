@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { FormulaireDevis } from "@/components/FormulaireDevis";
 import { LienRetour, Vide } from "@/components/ui";
 import { ficheClient, rechercherClients } from "@/services/clients";
@@ -21,7 +22,7 @@ export default async function NouveauDevis({
         <LienRetour href="/devis">Devis</LienRetour>
         <h1 className="mb-4">Nouveau devis — choisir le client</h1>
         <form className="mb-4 flex gap-2">
-          <input name="q" defaultValue={q} placeholder="Nom, téléphone, immatriculation…" className="input" autoFocus />
+          <ChampSuggestions type="clients" name="q" defaultValue={q} placeholder="Nom, téléphone, immatriculation…" lien="/devis/nouveau?clientId={id}" className="flex-1" autoFocus />
           <button className="btn-secondaire">Rechercher</button>
           <Link href="/clients/nouveau?retour=devis" className="btn-primaire shrink-0">
             + Nouveau client

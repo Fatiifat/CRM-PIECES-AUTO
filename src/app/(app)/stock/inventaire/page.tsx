@@ -1,5 +1,6 @@
 import { inventaireAction } from "@/app/actions/produits";
 import { OngletsStock } from "@/components/OngletsStock";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { ScanInventaire } from "@/components/ScanInventaire";
 import { Messages, Vide } from "@/components/ui";
 import { rechercherProduits } from "@/services/produits";
@@ -24,7 +25,7 @@ export default async function Inventaire({
       <Messages erreur={erreur} ok={ok} />
 
       <form className="mb-4 flex flex-wrap gap-2">
-        <input name="q" defaultValue={q} placeholder="Filtrer : emplacement (ex. A3), famille, référence…" className="input max-w-md" />
+        <ChampSuggestions type="produits" mode="remplir" soumettre name="q" defaultValue={q} placeholder="Filtrer : emplacement (ex. A3), famille, référence…" className="w-full max-w-md" />
         <button className="btn-secondaire">Filtrer</button>
       </form>
       <ScanInventaire />

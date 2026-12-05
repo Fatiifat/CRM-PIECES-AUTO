@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { Plus } from "lucide-react";
 import { BadgeStock, EnTete, Vide } from "@/components/ui";
 import { formatEuros } from "@/lib/montants";
@@ -73,11 +74,12 @@ export default async function PageProduits({ searchParams }: { searchParams: Pro
         <div className="min-w-0 flex-1">
           <form className="mb-4 flex flex-wrap items-center gap-2">
             {f.categorie && <input type="hidden" name="categorie" value={f.categorie} />}
-            <input
+            <ChampSuggestions
+              type="produits"
               name="q"
               defaultValue={f.q}
               placeholder="Référence, code-barres, pièce, marque, véhicule (ex. clio)…"
-              className="input min-w-[14rem] flex-1"
+              className="min-w-[14rem] flex-1"
               autoFocus
             />
             <select name="tri" defaultValue={f.tri ?? "reference"} className="input w-auto">

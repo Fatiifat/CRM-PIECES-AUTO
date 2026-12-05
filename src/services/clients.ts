@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { CIBLES, filtreRecherche } from "@/lib/recherche";
 import { ErreurMetier } from "@/lib/erreurs";
 
 export type DonneesClient = {
@@ -106,49 +107,10 @@ export async function supprimerVehicule(id: string) {
   return db.vehicule.delete({ where: { id } });
 }
 
-/** "ef456" -> "EF-456" : permet de retrouver une immatriculation saisie partiellement sans tirets. */
-function formeAvecTirets(t: string): string {
-  return t
-    .toUpperCase()
-    .replace(/[\s-]/g, "")
-    .replace(/([A-Z])(?=\d)|(\d)(?=[A-Z])/g, "$1$2-");
-}
-
-/** Clients dont le téléphone contient ces chiffres, quels que soient les séparateurs (espaces, points, tirets…). */
-async function idsParTelephone(q: string): Promise<string[]> {
-  if (!/^[\d\s.\-/+()]+$/.test(q)) return [];
-  const chiffres = q.replace(/\D/g, "");
-  if (chiffres.length < 2) return [];
-  const lignes = await db.$queryRaw<{ id: string }[]>`SELECT id FROM Client
-    WHERE replace(replace(replace(replace(replace(replace(telephone, ' ', ''), '.', ''), '-', ''), '/', ''), '(', ''), ')', '')
-    LIKE ${"%" + chiffres + "%"} LIMIT 200`;
-  return lignes.map((l) => l.id);
-}
-
-/** Recherche par nom, entreprise, téléphone, email ou immatriculation. */
+/** Recherche par nom, entreprise, téléphone, email, ville, immatriculation ou véhicule (sans accents ni séparateurs). */
 export async function rechercherClients(q = "", limite = 50) {
-  const t = q.trim();
-  const immat = formeAvecTirets(t);
-  const parTelephone = await idsParTelephone(t);
   return db.client.findMany({
-    where: t
-      ? {
-          OR: [
-            // Noms enregistrés en majuscules : « dupont », « Dupont » et « DUPONT » trouvent le même client
-            { nom: { contains: normaliserNom(t) } },
-            { nom: { contains: t } },
-            { entreprise: { contains: t } },
-            { entreprise: { contains: t.toLocaleUpperCase("fr-FR") } },
-            { telephone: { contains: t.replace(/\s/g, "") } },
-            { telephone: { contains: t } },
-            { id: { in: parTelephone } },
-            { email: { contains: t } },
-            { vehicules: { some: { immatriculation: { contains: immat } } } },
-            { vehicules: { some: { immatriculation: { contains: t.toUpperCase() } } } },
-            { vehicules: { some: { vin: { contains: t.toUpperCase() } } } },
-          ],
-        }
-      : undefined,
+    where: await filtreRecherche(q, CIBLES.clients),
     include: { vehicules: true },
     orderBy: { nom: "asc" },
     take: limite,

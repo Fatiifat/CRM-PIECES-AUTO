@@ -15,7 +15,7 @@ export function ChampsClient({ c = {} }: { c?: ClientInitial }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <Champ label="Nom et prénom" name="nom" defaultValue={c.nom} required autoFocus className="uppercase" placeholder="DUPONT JEAN" />
-      <Champ label="Entreprise (si pro)" name="entreprise" defaultValue={c.entreprise} />
+      <Champ label="Entreprise (clients pro uniquement : permet la livraison)" name="entreprise" defaultValue={c.entreprise} />
       <Champ label="Téléphone" name="telephone" defaultValue={c.telephone} type="tel" />
       <Champ label="Email" name="email" defaultValue={c.email} type="email" />
       <div className="sm:col-span-2">

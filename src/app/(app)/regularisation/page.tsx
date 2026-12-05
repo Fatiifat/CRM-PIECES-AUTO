@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlarmClock, FileWarning, Wallet } from "lucide-react";
+import { AlarmClock, Wallet } from "lucide-react";
 import { paiementAction } from "@/app/actions/factures";
 import { Indicateur, Messages, PageHeader, StatusBadge, TitreCarte, Vide } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -14,30 +14,22 @@ export default async function Regularisation({ searchParams }: { searchParams: P
   await exigerUtilisateur();
   const { erreur, ok } = await searchParams;
   const maintenant = new Date();
-  const [factures, nonFacturees] = await Promise.all([
-    db.facture.findMany({ where: { statutPaiement: { not: "PAYEE" } }, include: AVEC_SOLDE, orderBy: { dateEcheance: "asc" } }),
-    db.commande.findMany({
-      where: { statut: { in: ["LIVREE", "RETIREE"] }, facture: null },
-      include: { client: true },
-      orderBy: { dateLivraison: "asc" },
-    }),
-  ]);
+  const factures = await db.facture.findMany({ where: { statutPaiement: { not: "PAYEE" } }, include: AVEC_SOLDE, orderBy: { dateEcheance: "asc" } });
   const enRetard = factures.filter((f) => f.dateEcheance < maintenant);
   const resteTotal = factures.reduce((s, f) => s + resteAPayer(f), 0);
   const resteRetard = enRetard.reduce((s, f) => s + resteAPayer(f), 0);
 
   return (
     <div>
-      <PageHeader titre="Régularisation paiements" description="Factures non soldées et commandes remises au client sans facture." />
+      <PageHeader titre="Régularisation paiements" description="Factures pas encore payées ou payées en partie." />
       <Messages erreur={erreur} ok={ok} />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2">
         <Indicateur titre="Reste à encaisser" valeur={formatEuros(resteTotal)} detail={`${factures.length} facture(s)`} icone={Wallet} />
         <Indicateur titre="Dont en retard" valeur={formatEuros(resteRetard)} detail={`${enRetard.length} facture(s) échue(s)`} icone={AlarmClock} accent={enRetard.length > 0} />
-        <Indicateur titre="Commandes non facturées" valeur={nonFacturees.length} detail="livrées ou retirées" icone={FileWarning} accent={nonFacturees.length > 0} />
       </div>
 
-      <section className="carte mb-6 overflow-x-auto p-0">
+      <section className="carte overflow-x-auto p-0">
         <div className="px-5 pt-5">
           <TitreCarte titre="Factures à régulariser" compteur={factures.length} />
         </div>
@@ -92,40 +84,6 @@ export default async function Regularisation({ searchParams }: { searchParams: P
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      <section className="carte overflow-x-auto p-0">
-        <div className="px-5 pt-5">
-          <TitreCarte titre="Commandes remises sans facture" compteur={nonFacturees.length} />
-        </div>
-        {nonFacturees.length === 0 ? (
-          <Vide>Toutes les commandes remises sont facturées.</Vide>
-        ) : (
-          <table className="tableau">
-            <thead>
-              <tr>
-                <th>Commande</th>
-                <th>Client</th>
-                <th>Remise le</th>
-                <th className="text-right">Total TTC</th>
-              </tr>
-            </thead>
-            <tbody>
-              {nonFacturees.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <Link href={`/commandes/${c.id}`} className="lien font-mono">
-                      {c.numero}
-                    </Link>
-                  </td>
-                  <td>{c.client.nom}</td>
-                  <td>{formatDate(c.dateLivraison)}</td>
-                  <td className="text-right tabular-nums">{formatEuros(c.totalTTC)}</td>
-                </tr>
-              ))}
             </tbody>
           </table>
         )}

@@ -1,5 +1,6 @@
 import { entreeRapideAction } from "@/app/actions/produits";
 import { OngletsStock } from "@/components/OngletsStock";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { BoutonScanSoumettre } from "@/components/ScannerCamera";
 import { Messages } from "@/components/ui";
 import { exigerUtilisateur } from "@/lib/auth";
@@ -26,7 +27,7 @@ export default async function EntreeStock({
         <div className="grid gap-3 sm:grid-cols-4">
           <label className="block sm:col-span-2">
             <span className="label">Code-barres ou référence *</span>
-            <input name="reference" required autoFocus className="input font-mono" />
+            <ChampSuggestions type="produits" mode="remplir" name="reference" required autoFocus inputClassName="font-mono" />
           </label>
           <label className="block">
             <span className="label">Quantité *</span>

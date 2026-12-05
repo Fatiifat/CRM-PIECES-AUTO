@@ -3,6 +3,7 @@
 // Aucune fonction ne modifie ni ne supprime une entrée. (Stock : voir MouvementStock ; devis : HistoriqueStatut.)
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { CIBLES, filtreRecherche } from "@/lib/recherche";
 
 export const ACTIONS = {
   FACTURE_CREEE: "Facture créée",
@@ -49,11 +50,10 @@ const jour = (v: string | undefined, heure: string) => {
 };
 
 export async function lireJournal(f: FiltreJournal = {}) {
-  const t = f.q?.trim();
   const where: Prisma.JournalActionWhereInput = {
     ...(f.utilisateur ? { utilisateur: f.utilisateur } : {}),
     ...(f.action ? { action: f.action } : {}),
-    ...(t ? { OR: [{ reference: { contains: t } }, { detail: { contains: t } }] } : {}),
+    ...(await filtreRecherche(f.q, CIBLES.journal)),
     date: { gte: jour(f.du, "00:00:00"), lte: jour(f.au, "23:59:59.999") },
   };
   const total = await db.journalAction.count({ where });

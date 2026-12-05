@@ -1,25 +1,22 @@
 import Link from "next/link";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { notFound } from "next/navigation";
-import { Copy, ExternalLink, Link2, MapPin, Receipt, RotateCcw, Truck } from "lucide-react";
-import {
-  dupliquerCommandeAction,
-  facturerCommandeAction,
-  localiserCommandeAction,
-  planifierLivraisonAction,
-  relierLigneAction,
-  statutCommandeAction,
-} from "@/app/actions/commandes";
+import { CalendarDays, Copy, ExternalLink, Link2, Receipt, RotateCcw, Truck } from "lucide-react";
+import { dateCommandeAction, dupliquerCommandeAction, facturerCommandeAction, relierLigneAction, statutCommandeAction } from "@/app/actions/commandes";
 import { BoutonImprimer } from "@/components/BoutonImprimer";
+import { BoutonsLivraison } from "@/components/BoutonsLivraison";
 import { OrderDocument } from "@/components/OrderDocument";
 import { Messages, PageHeader, StatusBadge } from "@/components/ui";
 import { libelleStatut } from "@/config/statuts";
 import { formatDate, formatDateHeure, versInputDate } from "@/lib/format";
+import { CLASSES_ETAT_PIECE, etatPiece } from "@/lib/piece";
 import { formatEuros } from "@/lib/montants";
 import { qrSvg, urlPublique } from "@/lib/qr";
 import {
   alertesCommande,
   detailCommande,
-  livreursDisponibles,
+  STATUTS_A_LIVRER,
+  STATUTS_TERMINES,
   TRANSITIONS_COMMANDE,
   type StatutCommande,
 } from "@/services/commandes";
@@ -39,17 +36,18 @@ export default async function DetailCommande({
   if (!c) notFound();
 
   const urlSuivi = await urlPublique(`/suivi/${c.jetonSuivi}`);
-  const [qr, livreurs] = await Promise.all([qrSvg(urlSuivi), livreursDisponibles()]);
+  const qr = await qrSvg(urlSuivi);
   const alertes = alertesCommande(c);
   const transitions = (TRANSITIONS_COMMANDE[c.statut as StatutCommande] ?? []).filter(
-    (t) => t !== "EN_LIVRAISON" && t !== "ECHEC_LIVRAISON" && !(t === "RETIREE" && c.modeRemise !== "RETRAIT"),
+    (t) => t !== "EN_LIVRAISON" && t !== "ECHEC_LIVRAISON" && t !== "LIVREE",
   );
   // À relier : seulement les pièces censées venir du stock (les pièces fournisseur hors catalogue sont normales)
   const lignesInconnues = c.lignes.filter((l) => !l.produitId && l.provenance === "STOCK");
   const peutFacturer = !c.facture && c.statut !== "ANNULEE";
   // Pièces « stock magasin » pas encore toutes en rayon : la facture attend la réception
   const stockManquant = alertes.filter((a) => a.texte.startsWith("Stock insuffisant"));
-  const planifiable = c.modeRemise === "LIVRAISON" && ["PRETE", "ECHEC_LIVRAISON"].includes(c.statut);
+  const piece = etatPiece(c);
+  const livrable =c.modeRemise === "LIVRAISON" && STATUTS_A_LIVRER.includes(c.statut);
 
   return (
     <div>
@@ -159,13 +157,59 @@ export default async function DetailCommande({
             )
           )}
 
+          {!STATUTS_TERMINES.includes(c.statut as StatutCommande) && (
+            <section className="carte space-y-4">
+              <h2 className="flex items-center gap-2">
+                <CalendarDays className="h-4 w-4 text-slate-500" /> Pièce
+              </h2>
+              {piece && <p className={`text-sm ${CLASSES_ETAT_PIECE[piece.ton]}`}>{piece.texte}</p>}
+              {/* Pièce pas en stock : date à laquelle le fournisseur doit la livrer au magasin */}
+              {!c.dateArriveePiece && (
+                <div className="space-y-1.5">
+                  <p className="text-sm font-medium">Arrivée en magasin prévue</p>
+                  <form action={dateCommandeAction.bind(null, c.id, "dateArriveePrevue")} className="flex gap-2">
+                    <input type="date" name="date" defaultValue={versInputDate(c.dateArriveePrevue)} className="input h-9" aria-label="Date d'arrivée prévue de la pièce" />
+                    <button className="btn-secondaire h-9 shrink-0">Enregistrer</button>
+                  </form>
+                </div>
+              )}
+              {/* Arrivée en magasin : date du jour proposée, un clic suffit */}
+              <div className="space-y-1.5 border-t border-slate-100 pt-3">
+                <p className="text-sm font-medium">Arrivée en magasin</p>
+                <form action={dateCommandeAction.bind(null, c.id, "dateArriveePiece")} className="flex gap-2">
+                  <input type="date" name="date" required defaultValue={versInputDate(c.dateArriveePiece ?? new Date())} className="input h-9" aria-label="Date d'arrivée de la pièce" />
+                  <button className={`${c.dateArriveePiece ? "btn-secondaire" : "btn-succes"} h-9 shrink-0`}>{c.dateArriveePiece ? "Modifier" : "Pièce arrivée"}</button>
+                </form>
+                {c.dateArriveePiece && (
+                  <form action={dateCommandeAction.bind(null, c.id, "dateArriveePiece")}>
+                    <input type="hidden" name="retirer" value="1" />
+                    <button className="text-xs text-slate-500 hover:text-red-600 hover:underline">Annuler l'arrivée</button>
+                  </form>
+                )}
+              </div>
+              {/* Date de livraison au client */}
+              <div className="space-y-1.5 border-t border-slate-100 pt-3">
+                <p className="text-sm font-medium">
+                  Livraison au client{" "}
+                  <span className="ml-1 text-xs font-normal text-slate-500">
+                    {c.dateLivraisonPrevue ? `prévue le ${formatDate(c.dateLivraisonPrevue)}` : "pas de date"}
+                  </span>
+                </p>
+                <form action={dateCommandeAction.bind(null, c.id, "dateLivraisonPrevue")} className="flex gap-2">
+                  <input type="date" name="date" defaultValue={versInputDate(c.dateLivraisonPrevue)} className="input h-9" aria-label="Date de livraison de la pièce" />
+                  <button className="btn-secondaire h-9 shrink-0">Enregistrer</button>
+                </form>
+              </div>
+            </section>
+          )}
+
           {transitions.length > 0 && (
             <section className="carte space-y-3">
               <h2>Avancement</h2>
               <div className="flex flex-wrap gap-2">
                 {transitions.map((t) => (
                   <form key={t} action={statutCommandeAction.bind(null, c.id, t)}>
-                    <button className={t === "ANNULEE" ? "btn-danger" : "btn-secondaire"}>{libelleStatut("commande", t)}</button>
+                    <button className={t === "ANNULEE" ? "btn-danger" : t === "RETIREE" ? "btn-succes" : "btn-secondaire"}>{libelleStatut("commande", t)}</button>
                   </form>
                 ))}
               </div>
@@ -183,7 +227,7 @@ export default async function DetailCommande({
                     <span className="font-mono font-medium text-marine-950">{l.reference}</span> — {l.designation}
                   </p>
                   <div className="flex gap-2">
-                    <input name="code" required placeholder="Réf. ou code-barres" className="input h-9" />
+                    <ChampSuggestions type="produits" mode="remplir" name="code" required placeholder="Réf. ou code-barres" className="flex-1" inputClassName="h-9" />
                     <button className="btn-secondaire h-9">Relier</button>
                   </div>
                 </form>
@@ -197,43 +241,16 @@ export default async function DetailCommande({
                 <Truck className="h-4 w-4 text-slate-500" /> Livraison
               </h2>
               <p className="text-slate-600">{c.adresseLivraison ?? "Adresse manquante"}</p>
-              {c.livreur && (
-                <p>
-                  <span className="text-slate-500">Tournée :</span> {c.livreur} · {formatDate(c.dateLivraisonPrevue)} · arrêt n°{c.ordreTournee}
+              {c.dateLivraison && (
+                <p className="text-emerald-700">
+                  Livrée le {formatDateHeure(c.dateLivraison)}
+                  {c.livreur && ` par ${c.livreur}`}
                 </p>
               )}
-              {c.dateLivraison && <p className="text-emerald-700">Livrée le {formatDateHeure(c.dateLivraison)}</p>}
-              {c.motifEchec && <p className="text-red-700">Échec : {c.motifEchec}</p>}
-              {c.adresseLivraison && c.latitude == null && (
-                <form action={localiserCommandeAction.bind(null, c.id)}>
-                  <button className="btn-secondaire h-9 w-full">
-                    <MapPin className="h-4 w-4" /> Localiser l'adresse
-                  </button>
-                </form>
-              )}
-              {planifiable && (
-                <form action={planifierLivraisonAction.bind(null, c.id)} className="space-y-2 border-t border-slate-100 pt-3">
-                  <input type="hidden" name="retour" value={`/commandes/${c.id}`} />
-                  <select name="livreur" required defaultValue={c.livreur ?? ""} className="input">
-                    <option value="" disabled>
-                      Livreur…
-                    </option>
-                    {livreurs.map((l) => (
-                      <option key={l}>{l}</option>
-                    ))}
-                  </select>
-                  <input type="date" name="date" required defaultValue={versInputDate(new Date())} className="input" />
-                  <button className="btn-primaire w-full">Planifier la livraison</button>
-                </form>
-              )}
-              {c.statut === "EN_LIVRAISON" && (
-                <div className="flex gap-2 border-t border-slate-100 pt-3">
-                  <form action={statutCommandeAction.bind(null, c.id, "LIVREE")} className="flex-1">
-                    <button className="btn-succes w-full">Livrée</button>
-                  </form>
-                  <Link href="/livraison" className="btn-secondaire flex-1">
-                    Échec…
-                  </Link>
+              {c.motifEchec && <p className="text-red-700">Pas livrée : {c.motifEchec}</p>}
+              {livrable && (
+                <div className="border-t border-slate-100 pt-3">
+                  <BoutonsLivraison id={c.id} retour={`/commandes/${c.id}`} />
                 </div>
               )}
             </section>
@@ -281,13 +298,6 @@ export default async function DetailCommande({
                   {a.numero}
                 </Link>
                 <span className="tabular-nums">{formatEuros(a.montantTTC)}</span>
-              </p>
-            ))}
-            {c.messages.map((m) => (
-              <p key={m.id}>
-                <Link href={`/messagerie/${m.id}`} className={`lien ${m.lu ? "" : "font-semibold"}`}>
-                  ✉ {m.sujet}
-                </Link>
               </p>
             ))}
             <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">

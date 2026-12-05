@@ -322,13 +322,3 @@ export async function journalCaisse(jour: Date) {
     soldeEspeces: fond + especes.entrees - especes.sorties,
   };
 }
-
-// ---------- Messagerie ----------
-
-export async function nbMessagesNonLus() {
-  return db.message.count({ where: { lu: false } });
-}
-
-export async function marquerMessage(id: string, lu: boolean) {
-  return db.message.update({ where: { id }, data: { lu } });
-}

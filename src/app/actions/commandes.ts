@@ -3,16 +3,18 @@
 import { redirect } from "next/navigation";
 import { exigerUtilisateur } from "@/lib/auth";
 import { echec, succes, texte } from "@/lib/actions";
-import { db } from "@/lib/db";
-import { ErreurMetier, messageErreur } from "@/lib/erreurs";
-import { geocoder } from "@/lib/geocodage";
+import { messageErreur } from "@/lib/erreurs";
 import { libelleStatut } from "@/config/statuts";
+import { depuisInputDate } from "@/lib/format";
 import {
+  changerDateCommande,
   changerStatutCommande,
+  DATES_COMMANDE,
+  type DateCommande,
   creerCommande,
   dupliquerCommande,
-  planifierLivraison,
   relierLigne,
+  terminerLivraison,
   type LigneCommandeSaisie,
   type StatutCommande,
 } from "@/services/commandes";
@@ -26,18 +28,17 @@ export async function enregistrerCommandeAction(p: {
   referenceClient?: string;
   modeRemise: string;
   adresseLivraison?: string;
+  datePrevue?: string; // AAAA-MM-JJ
+  arriveePrevue?: string; // AAAA-MM-JJ
   notes?: string;
   lignes: LigneCommandeSaisie[];
 }): Promise<{ erreur: string }> {
   const u = await exigerUtilisateur();
   let id: string;
   try {
-    const cmd = await creerCommande({ ...p, utilisateur: u.nom });
-    id = cmd.id;
-    if (cmd.adresseLivraison) {
-      const pos = await geocoder(cmd.adresseLivraison);
-      if (pos) await db.commande.update({ where: { id }, data: pos });
-    }
+    id = (
+      await creerCommande({ ...p, datePrevue: depuisInputDate(p.datePrevue), arriveePrevue: depuisInputDate(p.arriveePrevue), utilisateur: u.nom })
+    ).id;
   } catch (e) {
     return { erreur: messageErreur(e) };
   }
@@ -87,23 +88,27 @@ export async function relierLigneAction(commandeId: string, ligneId: string, fd:
   succes(`/commandes/${commandeId}`, "Ligne reliée au catalogue.");
 }
 
-export async function planifierLivraisonAction(id: string, fd: FormData) {
-  await exigerUtilisateur();
-  const retour = texte(fd, "retour") || "/a-livrer";
-  const jour = texte(fd, "date");
+/** Fiche commande : arrivée de la pièce / date de livraison prévue (vide ou bouton « retirer » = enlever la date). */
+export async function dateCommandeAction(id: string, champ: DateCommande, fd: FormData) {
+  const u = await exigerUtilisateur();
+  const date = fd.get("retirer") ? null : depuisInputDate(texte(fd, "date"));
   try {
-    await planifierLivraison(id, { livreur: texte(fd, "livreur"), date: new Date(`${jour}T09:00:00`) });
+    await changerDateCommande(id, champ, date, u.nom);
+  } catch (e) {
+    echec(`/commandes/${id}`, e);
+  }
+  succes(`/commandes/${id}`, `${DATES_COMMANDE[champ]} : ${date ? date.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" }) : "date retirée"}.`);
+}
+
+/** Boutons « Livrée » / « Pas livrée » (page Livraisons et fiche commande). */
+export async function livraisonAction(id: string, livree: boolean, fd: FormData) {
+  const u = await exigerUtilisateur();
+  const retour = texte(fd, "retour") || "/livraisons";
+  let numero: string;
+  try {
+    numero = (await terminerLivraison(id, { livree, motif: texte(fd, "motif"), utilisateur: u.nom })).numero;
   } catch (e) {
     echec(retour, e);
   }
-  succes(retour, "Livraison planifiée.");
-}
-
-export async function localiserCommandeAction(id: string) {
-  await exigerUtilisateur();
-  const c = await db.commande.findUnique({ where: { id } });
-  const pos = await geocoder(c?.adresseLivraison);
-  if (!pos) echec(`/commandes/${id}`, new ErreurMetier("Adresse introuvable : vérifiez-la."));
-  await db.commande.update({ where: { id }, data: pos });
-  succes(`/commandes/${id}`, "Adresse localisée.");
+  succes(retour, livree ? `${numero} livrée.` : `${numero} : pas livrée, à repasser.`);
 }

@@ -14,7 +14,7 @@ export default async function PageClients({ searchParams }: { searchParams: Prom
           + Nouveau client
         </Link>
       </EnTete>
-      <Recherche q={q} placeholder="Nom, téléphone, email, immatriculation…" />
+      <Recherche type="clients" q={q} placeholder="Nom, téléphone, email, immatriculation…" />
       <div className="carte overflow-x-auto p-0">
         {clients.length === 0 ? (
           <Vide>Aucun client trouvé.</Vide>

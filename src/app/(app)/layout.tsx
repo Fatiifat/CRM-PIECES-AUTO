@@ -7,17 +7,17 @@ import { Navigation, type Compteurs } from "@/components/Navigation";
 import { RechercheGlobale } from "@/components/RechercheGlobale";
 import { exigerUtilisateur } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { STATUTS_A_LIVRER } from "@/services/commandes";
 
 /** Compteurs rouges de la barre latérale (éléments en attente). */
 async function compteurs(): Promise<Compteurs> {
-  const [aLivrer, regularisation, retours, remboursements, messages] = await Promise.all([
-    db.commande.count({ where: { modeRemise: "LIVRAISON", statut: { in: ["PRETE", "ECHEC_LIVRAISON"] } } }),
+  const [aLivrer, regularisation, retours, remboursements] = await Promise.all([
+    db.commande.count({ where: { modeRemise: "LIVRAISON", statut: { in: STATUTS_A_LIVRER } } }),
     db.facture.count({ where: { statutPaiement: { not: "PAYEE" }, dateEcheance: { lt: new Date() } } }),
     db.retour.count({ where: { statut: "DEMANDE" } }),
     db.remboursement.count({ where: { statut: "A_EFFECTUER" } }),
-    db.message.count({ where: { lu: false } }),
   ]);
-  return { aLivrer, regularisation, retours, remboursements, messages };
+  return { aLivrer, regularisation, retours, remboursements };
 }
 
 export default async function LayoutApp({ children }: { children: React.ReactNode }) {

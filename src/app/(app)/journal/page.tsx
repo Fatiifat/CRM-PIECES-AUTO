@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { DataTable, PageHeader } from "@/components/ui";
 import { exigerAdmin } from "@/lib/auth";
 import { formatDateHeure } from "@/lib/format";
@@ -29,7 +30,7 @@ export default async function Journal({ searchParams }: { searchParams: Promise<
         description={`${total} action(s). Les mouvements de stock sont dans Stock → Mouvements.`}
       />
       <form className="mb-5 flex flex-wrap gap-2">
-        <input name="q" defaultValue={sp.q} placeholder="N° de document, client, motif…" className="input max-w-xs" />
+        <ChampSuggestions type="journal" mode="remplir" soumettre name="q" defaultValue={sp.q} placeholder="N° de document, client, motif…" className="w-full max-w-xs" />
         <select name="utilisateur" defaultValue={sp.utilisateur ?? ""} className="input w-auto" aria-label="Personne">
           <option value="">Toutes les personnes</option>
           {personnes.map((n) => (

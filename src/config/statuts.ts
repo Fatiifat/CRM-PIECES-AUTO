@@ -38,14 +38,13 @@ export const STATUTS = {
     PRETE: { libelle: "Prête", ton: "cyan" },
     EN_LIVRAISON: { libelle: "En livraison", ton: "violet" },
     LIVREE: { libelle: "Livrée", ton: "vert" },
-    RETIREE: { libelle: "Retirée au comptoir", ton: "vert" },
+    RETIREE: { libelle: "Remis en main propre", ton: "vert" },
     ECHEC_LIVRAISON: { libelle: "Échec de livraison", ton: "rouge" },
     ANNULEE: { libelle: "Annulée", ton: "gris" },
   },
   source: {
     MANUELLE: { libelle: "MANUELLE", ton: "gris" },
     API: { libelle: "API", ton: "bleu" },
-    ECOMMERCE: { libelle: "E-COMMERCE", ton: "orange" },
   },
   retour: {
     DEMANDE: { libelle: "Demandé", ton: "ambre" },
@@ -67,6 +66,7 @@ export const STATUTS = {
     AUTOPARTNER: { libelle: "Autopartner", ton: "cyan" },
     NPS: { libelle: "NPS", ton: "violet" },
     DCA: { libelle: "DCA", ton: "orange" },
+    EXADIS: { libelle: "Exadis", ton: "ambre" },
   },
   caisse: {
     FOND: { libelle: "Fond de caisse", ton: "gris" },

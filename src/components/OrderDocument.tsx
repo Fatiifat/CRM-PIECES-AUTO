@@ -23,6 +23,9 @@ export function OrderDocument({
     creePar: string | null;
     referenceClient: string | null;
     dateEnvoiPreparation: Date | null;
+    dateLivraisonPrevue: Date | null;
+    dateArriveePiece: Date | null;
+    dateArriveePrevue: Date | null;
     modeRemise: string;
     adresseLivraison: string | null;
     totalHT: number;
@@ -92,7 +95,7 @@ export function OrderDocument({
           </div>
           <div className="rounded-lg bg-slate-50 p-4 text-sm">
             <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Client · {c.modeRemise === "LIVRAISON" ? "Livraison" : "Retrait au comptoir"}
+              Client · {c.modeRemise === "LIVRAISON" ? "Livraison" : "Remise au comptoir"}
             </p>
             <p className="font-semibold">{cl.entreprise ? `${cl.entreprise} — ${cl.nom}` : cl.nom}</p>
             <p className="text-slate-600">
@@ -119,11 +122,13 @@ export function OrderDocument({
         </div>
 
         {/* Métadonnées */}
-        <dl className="grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200 text-sm">
+        <dl className="grid grid-cols-2 divide-slate-200 rounded-lg border border-slate-200 text-sm sm:grid-cols-5 sm:divide-x">
           {[
             ["Créé par", c.creePar ?? "—"],
             ["Source", libelleStatut("source", c.source)],
             ["Envoi en préparation", c.dateEnvoiPreparation ? formatDateHeure(c.dateEnvoiPreparation) : "—"],
+            ["Pièce en magasin", c.dateArriveePiece ? `Arrivée le ${formatDate(c.dateArriveePiece)}` : c.dateArriveePrevue ? `Prévue le ${formatDate(c.dateArriveePrevue)}` : "—"],
+            ["Livraison de la pièce", c.dateLivraisonPrevue ? formatDate(c.dateLivraisonPrevue) : "—"],
           ].map(([t, v]) => (
             <div key={t} className="px-3 py-2.5 sm:px-4">
               <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t}</dt>

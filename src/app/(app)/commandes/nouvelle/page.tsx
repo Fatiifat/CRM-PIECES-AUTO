@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { FormulaireDevis } from "@/components/FormulaireDevis";
 import { PageHeader, Vide } from "@/components/ui";
 import { ficheClient, rechercherClients } from "@/services/clients";
+import { estClientPro } from "@/services/commandes";
 import { exigerUtilisateur } from "@/lib/auth";
 
 // Étape 1 : choisir le client (ou le créer). Étape 2 : saisir les articles.
@@ -20,7 +22,7 @@ export default async function NouvelleCommande({
       <div className="max-w-3xl">
         <PageHeader titre="Nouvelle commande — choisir le client" retour={{ href: "/commandes" }} />
         <form className="mb-4 flex gap-2">
-          <input name="q" defaultValue={q} placeholder="Nom, téléphone, immatriculation…" className="input" autoFocus />
+          <ChampSuggestions type="clients" name="q" defaultValue={q} placeholder="Nom, téléphone, immatriculation…" lien="/commandes/nouvelle?clientId={id}" className="flex-1" autoFocus />
           <button className="btn-secondaire">Rechercher</button>
           <Link href="/clients/nouveau" className="btn-primaire shrink-0">
             + Nouveau client
@@ -67,7 +69,7 @@ export default async function NouvelleCommande({
       />
       <FormulaireDevis
         clientId={client.id}
-        commande={{ adresseClient }}
+        commande={{ adresseClient, pro: estClientPro(client) }}
         vehicules={client.vehicules.map((v) => ({
           id: v.id,
           libelle: `${v.marque} ${v.modele}${v.annee ? ` (${v.annee})` : ""}${v.immatriculation ? ` — ${v.immatriculation}` : ""}`,

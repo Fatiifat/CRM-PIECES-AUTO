@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { BadgePaiement, EnTete, Vide } from "@/components/ui";
 import { formatDate } from "@/lib/format";
 import { formatEuros, resteAPayer } from "@/lib/montants";
@@ -19,7 +20,7 @@ export default async function PageFactures({
     <div>
       <EnTete titre="Factures" description="Numérotation continue · suivi des encaissements." />
       <form className="mb-4 flex flex-wrap gap-2">
-        <input name="q" defaultValue={q} placeholder="N° facture, client…" className="input max-w-md" />
+        <ChampSuggestions type="factures" name="q" defaultValue={q} placeholder="N° facture, client…" className="w-full max-w-md" />
         <select name="paiement" defaultValue={paiement ?? ""} className="input w-auto">
           <option value="">Tous les paiements</option>
           {Object.entries(LIBELLES_PAIEMENT).map(([v, l]) => (

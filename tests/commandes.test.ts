@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
+import { etatPiece } from "@/lib/piece";
 import {
   alertesCommande,
   changerStatutCommande,
@@ -9,6 +10,9 @@ import {
   planifierLivraison,
   relierLigne,
   signatureLignes,
+  changerDateCommande,
+  livraisons,
+  terminerLivraison,
 } from "@/services/commandes";
 import { enregistrerPaiement, facturerCommande } from "@/services/factures";
 import {
@@ -93,8 +97,18 @@ describe("Commandes", () => {
     expect((await db.produit.findUnique({ where: { id: p.id } }))!.stock).toBe(8);
   });
 
+  it("livraison réservée aux clients pro (entreprise renseignée)", async () => {
+    const c = await unClient();
+    const p = await unProduit("REF-A", 10);
+    await expect(creerCommande({ clientId: c.id, modeRemise: "LIVRAISON", lignes: [{ produitId: p.id, quantite: 1 }] })).rejects.toThrow(/clients pro/);
+    await db.client.update({ where: { id: c.id }, data: { entreprise: "Garage Dupont" } });
+    const cmd = await creerCommande({ clientId: c.id, modeRemise: "LIVRAISON", adresseLivraison: "1 rue X", lignes: [{ produitId: p.id, quantite: 1 }] });
+    expect(cmd.modeRemise).toBe("LIVRAISON");
+  });
+
   it("enchaîne les statuts et refuse les passages interdits", async () => {
     const c = await unClient();
+    await db.client.update({ where: { id: c.id }, data: { entreprise: "Garage Dupont" } });
     const p = await unProduit("REF-A", 10);
     const cmd = await creerCommande({
       clientId: c.id,
@@ -106,7 +120,6 @@ describe("Commandes", () => {
     const prep = await changerStatutCommande(cmd.id, "EN_PREPARATION");
     expect(prep.dateEnvoiPreparation).not.toBeNull();
     await changerStatutCommande(cmd.id, "PRETE");
-    await expect(changerStatutCommande(cmd.id, "RETIREE")).rejects.toThrow(/à livrer/);
 
     const jour = new Date(2026, 10, 21, 9);
     const planifiee = await planifierLivraison(cmd.id, { livreur: "Karim", date: jour });
@@ -120,6 +133,71 @@ describe("Commandes", () => {
     const livree = await changerStatutCommande(cmd.id, "LIVREE");
     expect(livree.dateLivraison).not.toBeNull();
     expect(livree.motifEchec).toBeNull();
+  });
+
+  it("page Livraisons : « Livrée » en un clic, « Pas livrée » avec la raison puis relivrable", async () => {
+    const c = await unClient();
+    await db.client.update({ where: { id: c.id }, data: { entreprise: "Garage Dupont" } });
+    const p = await unProduit("REF-L", 10);
+    const cmd = await creerCommande({ clientId: c.id, modeRemise: "LIVRAISON", adresseLivraison: "1 rue X", lignes: [{ produitId: p.id, quantite: 1 }] });
+    await expect(terminerLivraison(cmd.id, { livree: true, utilisateur: "Karim" })).rejects.toThrow(/prête/); // pas encore prête
+    await changerStatutCommande(cmd.id, "EN_PREPARATION");
+    await changerStatutCommande(cmd.id, "PRETE");
+
+    await expect(terminerLivraison(cmd.id, { livree: false, utilisateur: "Karim" })).rejects.toThrow(/pourquoi/);
+    const ratee = await terminerLivraison(cmd.id, { livree: false, motif: "Garage fermé", utilisateur: "Karim" });
+    expect(ratee.statut).toBe("ECHEC_LIVRAISON");
+    expect((await livraisons(new Date(0))).aLivrer.map((x) => x.id)).toEqual([cmd.id]);
+
+    const ok = await terminerLivraison(cmd.id, { livree: true, utilisateur: "Julie" });
+    expect(ok.statut).toBe("LIVREE");
+    const l = await livraisons(new Date(0));
+    expect(l.aLivrer).toHaveLength(0);
+    expect(l.livrees.map((x) => [x.id, x.livreur])).toEqual([[cmd.id, "Julie"]]);
+  });
+
+  it("remis en main propre à tout moment avant la remise, même pour une commande à livrer", async () => {
+    const c = await unClient();
+    await db.client.update({ where: { id: c.id }, data: { entreprise: "Garage Dupont" } });
+    const p = await unProduit("REF-M", 10);
+    const comptoir = await creerCommande({ clientId: c.id, lignes: [{ produitId: p.id, quantite: 1 }] });
+    const remise = await changerStatutCommande(comptoir.id, "RETIREE"); // directement depuis « Nouvelle »
+    expect(remise.dateLivraison).not.toBeNull();
+    const aLivrer = await creerCommande({ clientId: c.id, modeRemise: "LIVRAISON", adresseLivraison: "1 rue X", lignes: [{ produitId: p.id, quantite: 1 }] });
+    await changerStatutCommande(aLivrer.id, "EN_PREPARATION");
+    expect((await changerStatutCommande(aLivrer.id, "RETIREE")).statut).toBe("RETIREE");
+    await expect(changerStatutCommande(aLivrer.id, "ANNULEE")).rejects.toThrow(/Passage impossible/);
+  });
+
+  it("date de livraison de la pièce : saisie, modifiée, conservée à la livraison", async () => {
+    const c = await unClient();
+    await db.client.update({ where: { id: c.id }, data: { entreprise: "Garage Dupont" } });
+    const p = await unProduit("REF-D", 10);
+    const jeudi = new Date("2026-12-10T12:00:00");
+    const cmd = await creerCommande({ clientId: c.id, modeRemise: "LIVRAISON", adresseLivraison: "1 rue X", datePrevue: jeudi, lignes: [{ produitId: p.id, quantite: 1 }] });
+    expect(cmd.dateLivraisonPrevue).toEqual(jeudi);
+    const vendredi = new Date("2026-12-11T12:00:00");
+    expect((await changerDateCommande(cmd.id, "dateLivraisonPrevue", vendredi, "Admin")).dateLivraisonPrevue).toEqual(vendredi);
+    // Pièce pas en stock : arrivée prévue, en retard une fois la date passée, puis arrivée réelle
+    const mardi = new Date("2026-12-08T12:00:00");
+    const avecPrevue = await changerDateCommande(cmd.id, "dateArriveePrevue", mardi);
+    expect(etatPiece(avecPrevue, new Date("2026-12-07T10:00:00"))).toEqual({ texte: "Prévue le 08/12/2026", ton: "ambre" });
+    expect(etatPiece(avecPrevue, new Date("2026-12-09T10:00:00"))?.ton).toBe("rouge");
+    expect(etatPiece({ ...avecPrevue, dateArriveePrevue: null, lignes: [{ provenance: "STOCK" }] })?.texte).toBe("En stock");
+    expect(etatPiece({ ...avecPrevue, dateArriveePrevue: null, lignes: [{ provenance: "SAFA" }] })?.texte).toBe("Date d'arrivée à saisir");
+    // Arrivée de la pièce en magasin : mise, puis annulée, puis remise
+    const mercredi = new Date("2026-12-09T12:00:00");
+    expect((await changerDateCommande(cmd.id, "dateArriveePiece", mercredi)).dateArriveePiece).toEqual(mercredi);
+    expect((await changerDateCommande(cmd.id, "dateArriveePiece", null)).dateArriveePiece).toBeNull();
+    await changerDateCommande(cmd.id, "dateArriveePiece", mercredi);
+    await expect(changerDateCommande(cmd.id, "statut" as never, mercredi)).rejects.toThrow(/inconnue/);
+    await changerStatutCommande(cmd.id, "EN_PREPARATION");
+    await changerStatutCommande(cmd.id, "PRETE");
+    const livree = await terminerLivraison(cmd.id, { livree: true, utilisateur: "Karim" });
+    expect(livree.dateLivraisonPrevue).toEqual(vendredi);
+    expect(livree.dateArriveePiece).toEqual(mercredi);
+    expect(etatPiece(livree)).toEqual({ texte: "Arrivée le 09/12/2026", ton: "vert" });
+    await expect(changerDateCommande(cmd.id, "dateLivraisonPrevue", null)).rejects.toThrow(/terminée/);
   });
 
   it("signature de lignes : insensible à l'ordre, cumule une même référence", () => {

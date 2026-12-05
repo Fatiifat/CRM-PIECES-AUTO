@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { CIBLES, filtreRecherche } from "@/lib/recherche";
 import { ErreurMetier } from "@/lib/erreurs";
 import { calculerTotaux } from "@/lib/montants";
 import { ajouterJours, finDeJournee, formatDate } from "@/lib/format";
@@ -99,7 +100,7 @@ export type LigneSaisie = {
   prixUnitaireHT?: number; // centimes ; par défaut le prix de vente du produit
   prixAchatHT?: number | null; // centimes ; obligatoire avec un coefficient
   coefficient?: number | null; // marge commerciale : fixe le prix de vente
-  provenance?: string; // "STOCK" (défaut) ou code fournisseur : SAFA, AUTOPARTNER, NPS, DCA
+  provenance?: string; // "STOCK" (défaut) ou code fournisseur : SAFA, AUTOPARTNER, NPS, DCA, EXADIS
 };
 
 function verifierProvenance(v: string | undefined, reference: string) {
@@ -239,19 +240,10 @@ export async function expirerDevisPerimes(maintenant = new Date()) {
 // ---------- Lecture ----------
 
 export async function listerDevis(filtre: { statut?: string; q?: string } = {}) {
-  const t = filtre.q?.trim();
   return db.devis.findMany({
     where: {
       ...(filtre.statut ? { statut: filtre.statut } : {}),
-      ...(t
-        ? {
-            OR: [
-              { numero: { contains: t.toUpperCase() } },
-              { client: { nom: { contains: t } } },
-              { vehicule: { immatriculation: { contains: t.toUpperCase() } } },
-            ],
-          }
-        : {}),
+      ...(await filtreRecherche(filtre.q, CIBLES.devis)),
     },
     include: { client: true, vehicule: true, commande: { select: { id: true, numero: true } }, facture: { select: { id: true, numero: true } } },
     orderBy: { createdAt: "desc" },

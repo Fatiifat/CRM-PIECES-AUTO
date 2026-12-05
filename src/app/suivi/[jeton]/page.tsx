@@ -18,12 +18,23 @@ export default async function SuiviCommande({ params }: { params: Promise<{ jeto
   const etapes = [
     { titre: "Commande enregistrée", date: c.createdAt, fait: true },
     { titre: "En préparation", date: c.dateEnvoiPreparation, fait: !!c.dateEnvoiPreparation },
+    // Étape affichée seulement pour une pièce à faire venir : arrivée, ou attendue à une date prévue
+    ...(c.dateArriveePiece
+      ? [{ titre: "Pièce arrivée en magasin", date: c.dateArriveePiece, fait: true, jourSeul: true }]
+      : c.dateArriveePrevue
+        ? [{ titre: "Pièce attendue en magasin", date: null, fait: false, prevue: c.dateArriveePrevue }]
+        : []),
     {
       titre: livraison ? "En livraison" : "Prête au comptoir",
-      date: livraison ? c.dateLivraisonPrevue : null,
+      date: null,
       fait: ["PRETE", "EN_LIVRAISON", "LIVREE", "RETIREE", "ECHEC_LIVRAISON"].includes(c.statut),
     },
-    { titre: livraison ? "Livrée" : "Retirée", date: c.dateLivraison, fait: !!c.dateLivraison },
+    {
+      titre: livraison ? "Livrée" : "Remise en main propre",
+      date: c.dateLivraison,
+      fait: !!c.dateLivraison,
+      prevue: c.dateLivraison ? null : c.dateLivraisonPrevue,
+    },
   ];
 
   return (
@@ -61,7 +72,8 @@ export default async function SuiviCommande({ params }: { params: Promise<{ jeto
                   </span>
                   <div>
                     <p className={`text-sm font-medium ${e.fait ? "" : "text-slate-400"}`}>{e.titre}</p>
-                    {e.fait && e.date && <p className="text-xs text-slate-500">{formatDateHeure(e.date)}</p>}
+                    {e.fait && e.date && <p className="text-xs text-slate-500">{"jourSeul" in e ? formatDate(e.date) : formatDateHeure(e.date)}</p>}
+                    {"prevue" in e && e.prevue && <p className="text-xs font-medium text-accent">Prévue le {formatDate(e.prevue)}</p>}
                   </div>
                 </li>
               ))}

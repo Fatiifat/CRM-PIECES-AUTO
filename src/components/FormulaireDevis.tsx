@@ -99,12 +99,14 @@ export function FormulaireDevis({
   vehiculeIdInitial?: string | null;
   lignesInitiales?: LigneForm[];
   /** Mode « commande » : champs source, mode de remise, adresse, note. */
-  commande?: { adresseClient: string };
+  commande?: { adresseClient: string; pro: boolean };
 }) {
   const [source, setSource] = useState("MANUELLE");
   const [referenceClient, setReferenceClient] = useState("");
   const [modeRemise, setModeRemise] = useState("RETRAIT");
   const [adresseLivraison, setAdresseLivraison] = useState(commande?.adresseClient ?? "");
+  const [datePrevue, setDatePrevue] = useState("");
+  const [arriveePrevue, setArriveePrevue] = useState("");
   const [notes, setNotes] = useState("");
   const [vehiculeId, setVehiculeId] = useState(vehiculeIdInitial ?? vehicules[0]?.id ?? "");
   const [lignes, setLignes] = useState<LigneForm[]>(lignesInitiales);
@@ -198,7 +200,7 @@ export function FormulaireDevis({
       } catch {
         /* annulée */
       }
-    }, 200);
+    }, 150);
     return () => {
       clearTimeout(t);
       ctrl.abort();
@@ -267,6 +269,8 @@ export function FormulaireDevis({
             referenceClient,
             modeRemise,
             adresseLivraison,
+            datePrevue,
+            arriveePrevue,
             notes,
             lignes: lignesSaisies,
           })
@@ -278,12 +282,11 @@ export function FormulaireDevis({
   return (
     <div className="space-y-4">
       {commande && (
-        <div className="carte grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="carte grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <label className="block">
             <span className="label">Source</span>
             <select value={source} onChange={(e) => setSource(e.target.value)} className="input">
               <option value="MANUELLE">Manuelle (comptoir, téléphone)</option>
-              <option value="ECOMMERCE">E-commerce</option>
               <option value="API">API</option>
             </select>
           </label>
@@ -293,17 +296,37 @@ export function FormulaireDevis({
           </label>
           <label className="block">
             <span className="label">Remise de la commande</span>
-            <select value={modeRemise} onChange={(e) => setModeRemise(e.target.value)} className="input">
-              <option value="RETRAIT">Retrait au comptoir</option>
-              <option value="LIVRAISON">Livraison</option>
-            </select>
+            {commande.pro ? (
+              <select value={modeRemise} onChange={(e) => setModeRemise(e.target.value)} className="input">
+                <option value="RETRAIT">Retrait au comptoir</option>
+                <option value="LIVRAISON">Livraison</option>
+              </select>
+            ) : (
+              <p className="input flex items-center bg-slate-50 text-slate-600" title="La livraison est réservée aux clients pro (entreprise renseignée sur la fiche client).">
+                Retrait au comptoir (particulier)
+              </p>
+            )}
+          </label>
+          <label className="block">
+            <span className="label">Arrivée en magasin prévue</span>
+            <input
+              type="date"
+              value={arriveePrevue}
+              onChange={(e) => setArriveePrevue(e.target.value)}
+              className="input"
+              title="Si la pièce n'est pas en stock : quand le fournisseur la livre au magasin"
+            />
+          </label>
+          <label className="block">
+            <span className="label">Date de livraison de la pièce</span>
+            <input type="date" value={datePrevue} onChange={(e) => setDatePrevue(e.target.value)} className="input" title="Optionnel : quand la pièce sera remise ou livrée au client" />
           </label>
           <label className="block">
             <span className="label">Note interne</span>
             <input value={notes} onChange={(e) => setNotes(e.target.value)} className="input" placeholder="Optionnel" />
           </label>
           {modeRemise === "LIVRAISON" && (
-            <label className="block sm:col-span-2 xl:col-span-4">
+            <label className="block sm:col-span-2 xl:col-span-3">
               <span className="label">Adresse de livraison</span>
               <input value={adresseLivraison} onChange={(e) => setAdresseLivraison(e.target.value)} className="input" placeholder="N°, rue, code postal, ville" />
             </label>

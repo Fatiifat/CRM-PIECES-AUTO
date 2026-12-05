@@ -100,7 +100,7 @@ export default async function FicheProduit({
           <h2>Prix d'achat chez les fournisseurs</h2>
           <p className="text-xs text-slate-500">Prix de vente HT : {formatEuros(p.prixVenteHT)} · laisser vide si non référencé</p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
           {Object.entries(libelles("provenance"))
             .filter(([code]) => code !== "STOCK")
             .map(([code, nom]) => {

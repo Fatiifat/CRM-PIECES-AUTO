@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Inbox, TriangleAlert, type LucideIcon } from "lucide-react";
 import { CLASSES_TON, libelleStatut, tonStatut, type FamilleStatut } from "@/config/statuts";
+import { ChampSuggestions, type TypeSuggestion } from "./ChampSuggestions";
 
 /** Affiche ?erreur= et ?ok= transmis après une action. */
 export function Messages({ erreur, ok }: { erreur?: string; ok?: string }) {
@@ -199,10 +200,20 @@ export function Champ({
   );
 }
 
-export function Recherche({ q, placeholder, children }: { q?: string; placeholder: string; children?: React.ReactNode }) {
+export function Recherche({
+  q,
+  placeholder,
+  type,
+  children,
+}: {
+  q?: string;
+  placeholder: string;
+  type: TypeSuggestion;
+  children?: React.ReactNode;
+}) {
   return (
     <form className="mb-5 flex flex-wrap gap-2">
-      <input name="q" defaultValue={q} placeholder={placeholder} className="input max-w-md" autoFocus />
+      <ChampSuggestions type={type} name="q" defaultValue={q} placeholder={placeholder} className="w-full max-w-md" autoFocus />
       {children}
       <button className="btn-secondaire">Rechercher</button>
     </form>

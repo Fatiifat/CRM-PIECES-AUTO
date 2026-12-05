@@ -49,8 +49,8 @@ Barre latérale bleu nuit `#1B2A4A`, entrée active en orange `#F0763A` avec un 
 
 | Groupe | Entrées |
 |---|---|
-| COMMERCIAL | Commandes, À livrer, Supervision livraison, Devis, Factures, Régularisation paiements, Retours, Avoirs, Remboursements, Messagerie, Clients |
-| OPÉRATIONS | Stock, Réception (saisie terrain), Créer un article, Inventaire, Livraison, Carte de tournée, Catalogue articles |
+| COMMERCIAL | Commandes, Livraisons, Devis, Factures, Régularisation paiements, Retours, Avoirs, Remboursements, Clients |
+| OPÉRATIONS | Stock, Réception (saisie terrain), Créer un article, Inventaire, Catalogue articles |
 | PILOTAGE | KPI Dashboard (`/`), Caisse |
 
 - Les statuts (libellé + couleur du badge) sont définis **une seule fois** dans `src/config/statuts.ts`, puis affichés partout par `StatusBadge`.
@@ -58,13 +58,14 @@ Barre latérale bleu nuit `#1B2A4A`, entrée active en orange `#F0763A` avec un 
 
 ## Commandes
 
-- Numéro `CMD-AAAAMM-NNNN` (continu par mois). Source : `MANUELLE`, `API`, `ECOMMERCE`. Remise : retrait au comptoir ou livraison.
-- Statuts : `NOUVELLE → EN_PREPARATION → PRETE → RETIREE` (comptoir) ou `→ EN_LIVRAISON → LIVREE / ECHEC_LIVRAISON` (replanifiable). `ANNULEE` est possible avant le départ.
+- Numéro `CMD-AAAAMM-NNNN` (continu par mois). Source : `MANUELLE`, `API`. Remise : retrait au comptoir ou livraison.
+- Statuts : `NOUVELLE → EN_PREPARATION → PRETE → EN_LIVRAISON → LIVREE / ECHEC_LIVRAISON` (relivrable). `RETIREE` (« Remis en main propre ») est possible à tout moment avant la remise. `ANNULEE` est possible avant le départ.
+- Dates de la pièce (optionnelles) : arrivée en magasin prévue (pièce pas en stock ; « en retard » une fois la date passée), « Pièce arrivée » (date du jour proposée) et date de livraison au client. Saisies sur la fiche commande (la livraison aussi à la création) ; affichées sur le bon, la liste des commandes, la page Livraisons et la page de suivi.
 - **Doublon** : même client et mêmes lignes (référence × quantité, dans n'importe quel ordre) qu'une commande non annulée des 30 derniers jours. La saisie n'est pas bloquée, mais une alerte « Dupliqué de CMD-… » s'affiche. Le bouton « Dupliquer » crée aussi cette alerte.
-- Autres alertes (calculées à l'affichage) : référence inconnue au catalogue (commande API ou e-commerce, à relier à un article), prix à 0 €, adresse manquante ou non localisée, stock insuffisant.
+- Autres alertes (calculées à l'affichage) : référence inconnue au catalogue (commande API, à relier à un article), prix à 0 €, adresse manquante ou non localisée, stock insuffisant.
 - Le bon de commande comporte un QR code « Suivi commande » qui ouvre la page publique `/suivi/<jeton>`, sans connexion et sans les prix. Si l'application est derrière un nom de domaine, mettre `PUBLIC_URL` dans `.env`.
 - Facturation depuis la commande : mêmes règles que pour un devis (stock contrôlé et décrémenté, numéro FA continu).
-- Livraison : planifier le livreur et la date (« À livrer ») ; la commande est ajoutée en fin de tournée. Le livreur marque Livrée ou Échec, avec un motif. La carte utilise OpenStreetMap. Les adresses sont localisées via api-adresse.data.gouv.fr, un service public gratuit ; sans internet, une alerte s'affiche simplement.
+- Livraison : réservée aux clients pro (champ « Entreprise » rempli). Une seule page « Livraisons » : commandes à livrer (appeler, itinéraire Google Maps, boutons « Livrée » / « Pas livrée » avec la raison), en préparation, et livrées du jour. Le livreur enregistré est la personne connectée qui clique.
 
 ## Après-vente et caisse
 
@@ -74,7 +75,7 @@ Barre latérale bleu nuit `#1B2A4A`, entrée active en orange `#F0763A` avec un 
 
 ## Données de démonstration
 
-`npm run db:demo` : 18 commandes, livraisons du jour, retours, avoirs, messages et caisse, toutes fictives. Le script ne fait rien si des commandes existent déjà. Comptes livreurs de démo : `karim@boutique.fr` et `julie@boutique.fr` (mot de passe à définir par un administrateur, dans Utilisateurs). Créer d'abord le compte administrateur.
+`npm run db:demo` : 18 commandes, livraisons du jour, retours, avoirs et caisse, toutes fictives. Le script ne fait rien si des commandes existent déjà. Comptes livreurs de démo : `karim@boutique.fr` et `julie@boutique.fr` (mot de passe à définir par un administrateur, dans Utilisateurs). Créer d'abord le compte administrateur.
 
 ## Stock magasin
 

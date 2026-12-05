@@ -1,5 +1,5 @@
 // Données de DÉMONSTRATION (fictives) pour voir chaque écran rempli : commandes, livraisons,
-// retours, avoirs, remboursements, messages, caisse. Lancer : npm run db:demo
+// retours, avoirs, remboursements, caisse. Lancer : npm run db:demo
 // Ne fait rien si des commandes existent déjà (on ne mélange pas avec de vraies données).
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
@@ -126,19 +126,19 @@ async function main() {
   const f3 = await facturerCommande(c3.id, { date: ilYa(44, 15) }); // échue, non payée → régularisation
   await enregistrerPaiement(f3.id, { montant: 5000, mode: "Chèque", date: ilYa(30, 10) });
 
-  // Livrée mais pas encore facturée → « Commandes remises sans facture »
+  // Livrée mais pas encore facturée
   const c4 = await commande({ client: "Roussel Karine", jours: 6, livraison: true, lignes: [{ produitId: P["AMOR-334842"], quantite: 2 }] });
   await avancer(c4.id, ["EN_PREPARATION", "PRETE"], 6);
   await planifierLivraison(c4.id, { livreur: "Karim Haddad", date: ilYa(5, 9) });
   await avancer(c4.id, ["LIVREE"], 5);
 
-  // ---- Tournées du jour
-  const t1 = await commande({ client: "Benali Youssef", jours: 2, livraison: true, source: "ECOMMERCE", ref: "WEB-48213", lignes: [{ produitId: P["BATT-S4E08"], quantite: 1 }] });
+  // ---- Tournées du jour (livraison réservée aux clients pro)
+  const t1 = await commande({ client: "Roussel Karine", jours: 2, livraison: true, ref: "BC-2026-129", lignes: [{ produitId: P["BATT-S4E08"], quantite: 1 }] });
   const t2 = await commande({ client: "Martin Éric", jours: 1, livraison: true, lignes: [{ produitId: P["CROI-71739"], quantite: 2 }, { produitId: P["LAMP-H7-55"], quantite: 2 }] });
-  const t3 = await commande({ client: "Petit Lucas", jours: 1, livraison: true, source: "ECOMMERCE", ref: "WEB-48250", lignes: [{ produitId: P["ESSU-AR600"], quantite: 2 }] });
+  const t3 = await commande({ client: "Martin Éric", jours: 1, livraison: true, lignes: [{ produitId: P["ESSU-AR600"], quantite: 2 }] });
   const t4 = await commande({ client: "Roussel Karine", jours: 1, livraison: true, lignes: [{ produitId: P["FILT-CU2939"], quantite: 1 }, { produitId: P["FILT-C3698"], quantite: 1 }] });
   const t5 = await commande({ client: "Lefebvre Marc", jours: 1, livraison: true, ref: "BC-2026-131", lignes: [{ produitId: P["ALTE-439641"], quantite: 1 }] });
-  const t6 = await commande({ client: "Durand Sophie", jours: 1, livraison: true, lignes: [{ produitId: P["LIQ-REF-5L"], quantite: 1 }] });
+  const t6 = await commande({ client: "Lefebvre Marc", jours: 1, livraison: true, lignes: [{ produitId: P["LIQ-REF-5L"], quantite: 1 }] });
   for (const t of [t1, t2, t3, t4, t5, t6]) await avancer(t.id, ["EN_PREPARATION", "PRETE"], 0);
   const aujourdHui = new Date();
   aujourdHui.setHours(9, 0, 0, 0);
@@ -149,14 +149,14 @@ async function main() {
   await changerStatutCommande(t5.id, "LIVREE", { date: ilYa(0, 10) });
 
   // ---- À livrer / en préparation / nouvelles
-  await avancer((await commande({ client: "Petit Lucas", jours: 0, livraison: true, lignes: [{ produitId: P["BOUG-FR7DC"], quantite: 4 }] })).id, ["EN_PREPARATION", "PRETE"], 0);
-  await avancer((await commande({ client: "Benali Youssef", jours: 0, livraison: true, geo: false, lignes: [{ produitId: P["KIT-DIST-530"], quantite: 1 }] })).id, ["EN_PREPARATION"], 0);
+  await avancer((await commande({ client: "Martin Éric", jours: 0, livraison: true, lignes: [{ produitId: P["BOUG-FR7DC"], quantite: 4 }] })).id, ["EN_PREPARATION", "PRETE"], 0);
+  await avancer((await commande({ client: "Roussel Karine", jours: 0, livraison: true, geo: false, lignes: [{ produitId: P["KIT-DIST-530"], quantite: 1 }] })).id, ["EN_PREPARATION"], 0);
   await commande({ client: "Durand Sophie", jours: 0, lignes: [{ produitId: P["LAMP-H7-55"], quantite: 1 }] });
 
   // Doublon : même client, mêmes lignes qu'une commande de la veille
   const orig = await commande({ client: "Lefebvre Marc", jours: 1, lignes: [{ produitId: P["FILT-HU7008Z"], quantite: 4 }, { produitId: P["HUIL-5W30-5L"], quantite: 2 }], notes: "Entretien flotte, 2 véhicules" });
   await changerStatutCommande(orig.id, "EN_PREPARATION");
-  await commande({ client: "Lefebvre Marc", jours: 0, source: "ECOMMERCE", ref: "WEB-48277", lignes: [{ produitId: P["FILT-HU7008Z"], quantite: 4 }, { produitId: P["HUIL-5W30-5L"], quantite: 2 }] });
+  await commande({ client: "Lefebvre Marc", jours: 0, source: "MANUELLE", ref: "WEB-48277", lignes: [{ produitId: P["FILT-HU7008Z"], quantite: 4 }, { produitId: P["HUIL-5W30-5L"], quantite: 2 }] });
 
   // Commande API avec une référence inconnue au catalogue (erreur de données)
   await commande({
@@ -193,20 +193,6 @@ async function main() {
     if (fc) await enregistrerPaiement(fc.id, { montant: fc.totalTTC, mode: "Espèces", utilisateur: "Admin" });
   }
   await ajouterMouvementCaisse({ type: "DECAISSEMENT", montant: 2350, mode: "Espèces", libelle: "Achat fournitures atelier (gants, chiffons)", utilisateur: "Admin", date: ilYa(0, 11) });
-
-  // ---- Messagerie
-  const msg = [
-    { expediteur: "Sophie Durand", email: "sophie.durand@exemple.fr", canal: "EMAIL", sujet: "Remboursement du filtre retourné", contenu: "Bonjour,\nJ'ai rapporté le filtre à air mardi. Pouvez-vous me dire quand le remboursement sera fait ?\nMerci,\nSophie Durand", lu: false, client: "Durand Sophie", jours: 0 },
-    { expediteur: "Lucas Petit", email: "lucas.petit@exemple.fr", canal: "SITE", sujet: "Livraison manquée aujourd'hui", contenu: "Bonjour, le livreur est passé pendant que j'étais au travail. Est-il possible de repasser demain après 17 h ?", lu: false, client: "Petit Lucas", jours: 0, cmd: t3.id },
-    { expediteur: "Transports Lefebvre", email: "atelier@transports-lefebvre.exemple", canal: "EMAIL", sujet: "Commande filtres passée deux fois ?", contenu: "Bonjour, il semble que notre commande de filtres soit partie deux fois (comptoir + site). Merci de n'en garder qu'une.", lu: false, client: "Lefebvre Marc", jours: 0 },
-    { expediteur: "Garage Martin", email: "garage.martin@exemple.fr", canal: "TELEPHONE", sujet: "Disponibilité kit distribution Clio III", contenu: "Appel d'Éric Martin : demande la disponibilité d'un kit distribution + pompe à eau pour Clio III 1.5 dCi. Rappeler avant 18 h.", lu: true, client: "Martin Éric", jours: 1 },
-    { expediteur: "Carrosserie du Nord", email: "contact@carrosserie-nord.exemple", canal: "EMAIL", sujet: "Facture amortisseurs", contenu: "Bonjour, pouvez-vous nous envoyer la facture des amortisseurs livrés lundi ? Merci.", lu: true, client: "Roussel Karine", jours: 3, cmd: c4.id },
-  ];
-  for (const m of msg) {
-    await db.message.create({
-      data: { expediteur: m.expediteur, email: m.email, canal: m.canal, sujet: m.sujet, contenu: m.contenu, lu: m.lu, clientId: C[m.client].id, commandeId: m.cmd, date: ilYa(m.jours, 8 + msg.indexOf(m)) },
-    });
-  }
 
   console.log(`Données de démonstration ajoutées : ${await db.commande.count()} commandes. Livreurs : karim@boutique.fr et julie@boutique.fr (mot de passe à définir dans Utilisateurs).`);
 }

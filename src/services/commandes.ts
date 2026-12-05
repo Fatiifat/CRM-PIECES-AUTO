@@ -1,6 +1,7 @@
 // Commandes : création (manuelle, API, e-commerce), statuts, doublons, alertes, livraison.
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { CIBLES, filtreRecherche } from "@/lib/recherche";
 import { ErreurMetier } from "@/lib/erreurs";
 import { calculerTotaux } from "@/lib/montants";
 import { ajouterJours } from "@/lib/format";
@@ -27,15 +28,16 @@ export const STATUTS_COMMANDE = [
 ] as const;
 export type StatutCommande = (typeof STATUTS_COMMANDE)[number];
 
-export const SOURCES_COMMANDE = ["MANUELLE", "API", "ECOMMERCE"] as const;
+export const SOURCES_COMMANDE = ["MANUELLE", "API"] as const;
 
 /** Transitions manuelles autorisées (la livraison a ses propres actions). */
 export const TRANSITIONS_COMMANDE: Record<StatutCommande, StatutCommande[]> = {
-  NOUVELLE: ["EN_PREPARATION", "ANNULEE"],
-  EN_PREPARATION: ["PRETE", "ANNULEE"],
+  // RETIREE = « Remis en main propre » : possible à tout moment avant la remise (le client passe prendre sa pièce)
+  NOUVELLE: ["EN_PREPARATION", "RETIREE", "ANNULEE"],
+  EN_PREPARATION: ["PRETE", "RETIREE", "ANNULEE"],
   PRETE: ["RETIREE", "EN_LIVRAISON", "ANNULEE"],
-  EN_LIVRAISON: ["LIVREE", "ECHEC_LIVRAISON"],
-  ECHEC_LIVRAISON: ["EN_LIVRAISON", "ANNULEE"],
+  EN_LIVRAISON: ["LIVREE", "ECHEC_LIVRAISON", "RETIREE"],
+  ECHEC_LIVRAISON: ["EN_LIVRAISON", "RETIREE", "ANNULEE"],
   LIVREE: [],
   RETIREE: [],
   ANNULEE: [],
@@ -133,6 +135,8 @@ type NouvelleCommande = {
   referenceClient?: string | null;
   modeRemise?: string;
   adresseLivraison?: string | null;
+  datePrevue?: Date | null; // date de livraison de la pièce au client (optionnelle)
+  arriveePrevue?: Date | null; // pièce pas en stock : arrivée en magasin prévue (optionnelle)
   latitude?: number | null;
   longitude?: number | null;
   notes?: string | null;
@@ -142,6 +146,11 @@ type NouvelleCommande = {
   dupliqueDeId?: string | null;
   devisId?: string | null; // commande issue d'un devis
 };
+
+/** Client pro (garage, carrossier…) = entreprise renseignée sur la fiche. Seuls les pros sont livrés. */
+export function estClientPro(c: { entreprise?: string | null }): boolean {
+  return Boolean(c.entreprise?.trim());
+}
 
 export async function creerCommande(p: NouvelleCommande) {
   return db.$transaction((tx) => creerCommandeTx(tx, p));
@@ -155,6 +164,9 @@ async function creerCommandeTx(tx: Tx, p: NouvelleCommande) {
   {
     const client = await tx.client.findUnique({ where: { id: p.clientId } });
     if (!client) throw new ErreurMetier("Client introuvable.");
+    if (modeRemise === "LIVRAISON" && !estClientPro(client)) {
+      throw new ErreurMetier("La livraison est réservée aux clients pro : renseignez l'entreprise sur la fiche client.");
+    }
     const lignes = await preparerLignes(tx, p.lignes);
     const doublon = p.dupliqueDeId ? { id: p.dupliqueDeId } : await chercherDoublon(tx, { clientId: client.id, lignes, date });
     const adresseClient = [client.adresse, [client.codePostal, client.ville].filter(Boolean).join(" ")].filter(Boolean).join(", ");
@@ -169,6 +181,8 @@ async function creerCommandeTx(tx: Tx, p: NouvelleCommande) {
         creePar: p.utilisateur,
         modeRemise,
         adresseLivraison: modeRemise === "LIVRAISON" ? p.adresseLivraison?.trim() || adresseClient || null : null,
+        dateLivraisonPrevue: p.datePrevue ?? null,
+        dateArriveePrevue: p.arriveePrevue ?? null,
         latitude: p.latitude ?? null,
         longitude: p.longitude ?? null,
         notes: p.notes?.trim() || null,
@@ -297,10 +311,7 @@ export async function changerStatutCommande(
     throw new ErreurMetier(`Commande facturée (${c.facture.numero}) : réceptionnez le retour de toutes les pièces et émettez un avoir total avant d'annuler.`);
   }
   if (nouveau === "EN_LIVRAISON" && !c.livreur) {
-    throw new ErreurMetier("Planifiez d'abord la livraison (livreur et date) depuis « À livrer ».");
-  }
-  if (nouveau === "RETIREE" && c.modeRemise !== "RETRAIT") {
-    throw new ErreurMetier("Cette commande est à livrer, pas à retirer au comptoir.");
+    throw new ErreurMetier("Marquez la livraison depuis la page « Livraisons ».");
   }
   if (nouveau === "ECHEC_LIVRAISON" && !opts.motif?.trim()) throw new ErreurMetier("Indiquez le motif de l'échec.");
   const date = opts.date ?? new Date();
@@ -355,6 +366,46 @@ export async function planifierLivraison(id: string, p: { livreur: string; date:
   });
 }
 
+/**
+ * Page « Livraisons » : un clic marque la commande livrée ou non livrée.
+ * Si elle n'était pas encore partie, elle part d'abord avec la personne connectée comme livreur.
+ */
+export async function terminerLivraison(id: string, p: { livree: boolean; motif?: string; utilisateur: string; date?: Date }) {
+  if (!p.livree && !p.motif?.trim()) throw new ErreurMetier("Indiquez pourquoi la livraison n'a pas pu se faire.");
+  const c = await db.commande.findUnique({ where: { id }, select: { statut: true, dateLivraisonPrevue: true } });
+  if (!c) throw new ErreurMetier("Commande introuvable.");
+  const date = p.date ?? new Date();
+  // La date prévue saisie par le vendeur est conservée
+  if (c.statut !== "EN_LIVRAISON") await planifierLivraison(id, { livreur: p.utilisateur, date: c.dateLivraisonPrevue ?? date });
+  return changerStatutCommande(id, p.livree ? "LIVREE" : "ECHEC_LIVRAISON", { motif: p.motif, utilisateur: p.utilisateur, date });
+}
+
+/** Dates saisies par le vendeur sur une commande, avec leur libellé pour le journal. */
+export const DATES_COMMANDE = {
+  dateArriveePrevue: "Arrivée de la pièce prévue",
+  dateArriveePiece: "Pièce arrivée en magasin",
+  dateLivraisonPrevue: "Livraison de la pièce prévue",
+} as const;
+export type DateCommande = keyof typeof DATES_COMMANDE;
+
+/** Met (ou retire, si null) une date de la commande. Modifiable tant que la commande n'est pas terminée. */
+export async function changerDateCommande(id: string, champ: DateCommande, date: Date | null, utilisateur?: string) {
+  if (!(champ in DATES_COMMANDE)) throw new ErreurMetier("Date inconnue.");
+  const c = await db.commande.findUnique({ where: { id }, select: { statut: true, numero: true, totalTTC: true } });
+  if (!c) throw new ErreurMetier("Commande introuvable.");
+  if (STATUTS_TERMINES.includes(c.statut as StatutCommande)) throw new ErreurMetier("Commande terminée : la date ne se change plus.");
+  return db.$transaction(async (tx) => {
+    await tracer(tx, {
+      utilisateur,
+      action: "COMMANDE_STATUT",
+      reference: c.numero,
+      montant: c.totalTTC,
+      detail: `${DATES_COMMANDE[champ]} : ${date ? date.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" }) : "date retirée"}`,
+    });
+    return tx.commande.update({ where: { id }, data: { [champ]: date } });
+  });
+}
+
 // ---------- Alertes ----------
 
 export type Alerte = { niveau: "attention" | "erreur"; texte: string };
@@ -372,9 +423,6 @@ export function alertesCommande(c: CommandePourAlertes): Alerte[] {
     else if (l.prixUnitaireHT === 0) a.push({ niveau: "erreur", texte: `Prix à 0 € sur ${l.reference}.` });
   }
   if (c.modeRemise === "LIVRAISON" && !c.adresseLivraison) a.push({ niveau: "erreur", texte: "Adresse de livraison manquante." });
-  if (c.modeRemise === "LIVRAISON" && c.adresseLivraison && (c.latitude == null || c.longitude == null)) {
-    a.push({ niveau: "attention", texte: "Adresse non localisée : la commande n'apparaîtra pas sur la carte de tournée." });
-  }
   if (!c.facture && !STATUTS_TERMINES.includes(c.statut as StatutCommande)) {
     const besoins = new Map<string, { ref: string; stock: number; qte: number }>();
     for (const l of c.lignes) {
@@ -401,23 +449,19 @@ export function bornesJour(d: Date) {
 }
 
 export async function listerCommandes(filtre: { statut?: string; source?: string; q?: string } = {}) {
-  const t = filtre.q?.trim();
   return db.commande.findMany({
     where: {
       ...(filtre.statut ? { statut: filtre.statut } : {}),
       ...(filtre.source ? { source: filtre.source } : {}),
-      ...(t
-        ? {
-            OR: [
-              { numero: { contains: t.toUpperCase() } },
-              { referenceClient: { contains: t } },
-              { client: { nom: { contains: t } } },
-              { vehicule: { immatriculation: { contains: t.toUpperCase() } } },
-            ],
-          }
-        : {}),
+      ...(await filtreRecherche(filtre.q, CIBLES.commandes)),
     },
-    include: { client: true, vehicule: true, _count: { select: { lignes: true } }, facture: { select: { id: true, numero: true } } },
+    include: {
+      client: true,
+      vehicule: true,
+      lignes: { select: { provenance: true } }, // pièce en stock ou à faire venir
+      _count: { select: { lignes: true } },
+      facture: { select: { id: true, numero: true } },
+    },
     orderBy: { createdAt: "desc" },
     take: 300,
   });
@@ -436,7 +480,6 @@ export async function detailCommande(id: string) {
       facture: { select: { id: true, numero: true, statutPaiement: true } },
       retours: { select: { id: true, numero: true, statut: true } },
       avoirs: { select: { id: true, numero: true, statut: true, montantTTC: true } },
-      messages: { select: { id: true, sujet: true, lu: true, date: true }, orderBy: { date: "desc" } },
     },
   });
   if (!c) return null;
@@ -444,51 +487,29 @@ export async function detailCommande(id: string) {
   return { ...c, reservees: await quantitesReservees(ids, c) };
 }
 
-/** Commandes à livrer (préparation, prêtes ou en échec), pas encore en tournée. */
-export async function commandesALivrer() {
-  return db.commande.findMany({
-    where: { modeRemise: "LIVRAISON", statut: { in: ["NOUVELLE", "EN_PREPARATION", "PRETE", "ECHEC_LIVRAISON"] } },
-    include: { client: true, _count: { select: { lignes: true } } },
-    orderBy: { createdAt: "asc" },
-  });
-}
+/** Statuts d'une livraison prête à partir ou partie (compteur rouge « Livraisons »). */
+export const STATUTS_A_LIVRER = ["PRETE", "EN_LIVRAISON", "ECHEC_LIVRAISON"];
 
-/** Arrêts d'une tournée (livreur + jour), dans l'ordre. */
-export async function tournee(livreur: string, date: Date) {
-  const { debut, fin } = bornesJour(date);
-  return db.commande.findMany({
-    where: { livreur, dateLivraisonPrevue: { gte: debut, lte: fin } },
-    include: { client: true, _count: { select: { lignes: true } } },
-    orderBy: { ordreTournee: "asc" },
-  });
-}
-
-/** Toutes les livraisons d'un jour, regroupées par livreur. */
-export async function supervisionLivraisons(date: Date) {
-  const { debut, fin } = bornesJour(date);
-  const commandes = await db.commande.findMany({
-    where: { modeRemise: "LIVRAISON", dateLivraisonPrevue: { gte: debut, lte: fin } },
-    include: { client: true },
-    orderBy: [{ livreur: "asc" }, { ordreTournee: "asc" }],
-  });
-  const parLivreur = new Map<string, typeof commandes>();
-  for (const c of commandes) {
-    const cle = c.livreur ?? "Non attribué";
-    parLivreur.set(cle, [...(parLivreur.get(cle) ?? []), c]);
-  }
-  return [...parLivreur.entries()].map(([livreur, arrets]) => ({
-    livreur,
-    arrets,
-    livrees: arrets.filter((a) => a.statut === "LIVREE").length,
-    echecs: arrets.filter((a) => a.statut === "ECHEC_LIVRAISON").length,
-    enCours: arrets.filter((a) => a.statut === "EN_LIVRAISON").length,
-  }));
-}
-
-/** Livreurs possibles : les comptes actifs. */
-export async function livreursDisponibles() {
-  const u = await db.utilisateur.findMany({ where: { actif: true }, select: { nom: true }, orderBy: { nom: "asc" } });
-  return u.map((x) => x.nom);
+/** Page « Livraisons » : commandes pro pas encore livrées, et celles livrées depuis `depuis`. */
+export async function livraisons(depuis: Date) {
+  const inclure = { client: true, _count: { select: { lignes: true } } } as const;
+  const [enCours, livrees] = await Promise.all([
+    db.commande.findMany({
+      where: { modeRemise: "LIVRAISON", statut: { in: ["NOUVELLE", "EN_PREPARATION", ...STATUTS_A_LIVRER] } },
+      include: inclure,
+      orderBy: [{ dateLivraisonPrevue: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+    }),
+    db.commande.findMany({
+      where: { modeRemise: "LIVRAISON", statut: "LIVREE", dateLivraison: { gte: depuis } },
+      include: inclure,
+      orderBy: { dateLivraison: "desc" },
+    }),
+  ]);
+  return {
+    aLivrer: enCours.filter((c) => STATUTS_A_LIVRER.includes(c.statut)),
+    enPreparation: enCours.filter((c) => !STATUTS_A_LIVRER.includes(c.statut)),
+    livrees,
+  };
 }
 
 /** Page publique de suivi (QR code) : uniquement les infos utiles au client, sans prix ni référence. */
@@ -502,6 +523,8 @@ export async function commandeParJeton(jeton: string) {
       createdAt: true,
       dateEnvoiPreparation: true,
       dateLivraisonPrevue: true,
+      dateArriveePiece: true,
+      dateArriveePrevue: true,
       dateLivraison: true,
       lignes: { select: { reference: true, designation: true, quantite: true } },
     },

@@ -1,13 +1,18 @@
 import Link from "next/link";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { Plus, TriangleAlert } from "lucide-react";
 import { DataTable, Filtres, PageHeader, StatusBadge } from "@/components/ui";
 import { STATUTS } from "@/config/statuts";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 import { formatEuros } from "@/lib/montants";
-import { listerCommandes } from "@/services/commandes";
+import { CLASSES_ETAT_PIECE, etatPiece } from "@/lib/piece";
+import { listerCommandes, STATUTS_TERMINES, type StatutCommande } from "@/services/commandes";
 import { facturerCommandeAction } from "@/app/actions/commandes";
 import { exigerUtilisateur } from "@/lib/auth";
+
+/** Case de date vide : un tiret discret. */
+const Vide = () => <span className="text-slate-300">—</span>;
 
 export default async function PageCommandes({
   searchParams,
@@ -25,7 +30,7 @@ export default async function PageCommandes({
 
   return (
     <div>
-      <PageHeader titre="Commandes" description="Toutes les commandes : comptoir, e-commerce et API.">
+      <PageHeader titre="Commandes" description="Toutes les commandes : comptoir, téléphone et API.">
         <Link href="/commandes/nouvelle" className="btn-primaire">
           <Plus className="h-4 w-4" strokeWidth={2.5} /> Nouvelle commande
         </Link>
@@ -38,7 +43,7 @@ export default async function PageCommandes({
       />
       <form className="mb-5 flex flex-wrap gap-2">
         {statut && <input type="hidden" name="statut" value={statut} />}
-        <input name="q" defaultValue={q} placeholder="N° commande, réf. client, client, immatriculation…" className="input max-w-md" />
+        <ChampSuggestions type="commandes" name="q" defaultValue={q} placeholder="N° commande, réf. client, client, immatriculation…" className="w-full max-w-md" />
         <select name="source" defaultValue={source ?? ""} className="input w-auto">
           <option value="">Toutes les sources</option>
           {Object.entries(STATUTS.source).map(([v, d]) => (
@@ -65,7 +70,7 @@ export default async function PageCommandes({
               </span>
             ),
           },
-          { titre: "Date", className: "hidden whitespace-nowrap xl:table-cell", rendu: (c) => formatDate(c.createdAt) },
+          { titre: "Commandée le", className: "whitespace-nowrap", rendu: (c) => formatDate(c.createdAt) },
           {
             titre: "Client",
             className: "min-w-[13rem]",
@@ -82,6 +87,26 @@ export default async function PageCommandes({
           },
           { titre: "Source", className: "hidden xl:table-cell", rendu: (c) => <StatusBadge famille="source" statut={c.source} /> },
           { titre: "Remise", className: "hidden 2xl:table-cell", rendu: (c) => (c.modeRemise === "LIVRAISON" ? "Livraison" : "Comptoir") },
+          // Dates de la pièce : toujours visibles, même sur petit écran
+          {
+            titre: "Pièce en magasin",
+            className: "whitespace-nowrap",
+            rendu: (c) => {
+              // Une commande remise ou annulée n'attend plus rien : on n'affiche que l'arrivée réelle
+              const e = STATUTS_TERMINES.includes(c.statut as StatutCommande) && !c.dateArriveePiece ? null : etatPiece(c);
+              return e ? <span className={`text-[13px] ${CLASSES_ETAT_PIECE[e.ton]}`}>{e.texte}</span> : <Vide />;
+            },
+          },
+          {
+            titre: "Livraison prévue",
+            className: "whitespace-nowrap",
+            rendu: (c) => (c.dateLivraisonPrevue ? <span className="font-medium">{formatDate(c.dateLivraisonPrevue)}</span> : <Vide />),
+          },
+          {
+            titre: "Remise le",
+            className: "whitespace-nowrap",
+            rendu: (c) => (c.dateLivraison ? formatDate(c.dateLivraison) : <Vide />),
+          },
           { titre: "Articles", className: "hidden text-right 2xl:table-cell", rendu: (c) => c._count.lignes },
           { titre: "Total TTC", className: "text-right whitespace-nowrap tabular-nums", rendu: (c) => formatEuros(c.totalTTC) },
           { titre: "Statut", rendu: (c) => <StatusBadge famille="commande" statut={c.statut} /> },

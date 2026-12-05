@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { OngletsStock } from "@/components/OngletsStock";
+import { ChampSuggestions } from "@/components/ChampSuggestions";
 import { Vide } from "@/components/ui";
 import { formatDateHeure } from "@/lib/format";
 import { journalMouvements, LIBELLES_MOUVEMENT } from "@/services/stock";
@@ -19,7 +20,7 @@ export default async function JournalMouvements({
       <h1 className="mb-6">Stock magasin</h1>
       <OngletsStock actif="/stock/mouvements" />
       <form className="mb-4 flex flex-wrap gap-2">
-        <input name="q" defaultValue={q} placeholder="Référence, désignation, motif, n° facture…" className="input max-w-md" />
+        <ChampSuggestions type="produits" mode="remplir" soumettre name="q" defaultValue={q} placeholder="Référence, désignation, motif, n° facture…" className="w-full max-w-md" />
         <select name="type" defaultValue={type ?? ""} className="input w-auto">
           <option value="">Tous les types</option>
           {Object.entries(LIBELLES_MOUVEMENT).map(([v, l]) => (

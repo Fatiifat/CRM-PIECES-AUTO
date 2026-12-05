@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { BoutonScanCamera } from "./ScannerCamera";
 
-type Resultat = { type: string; titre: string; detail: string; href: string };
+type Resultat = { type: string; titre: string; detail: string; href?: string };
 
 /** Barre de recherche comptoir : touche « / » pour y accéder, Entrée ouvre le 1er résultat. */
 export function RechercheGlobale() {
@@ -13,6 +13,7 @@ export function RechercheGlobale() {
   const [resultats, setResultats] = useState<Resultat[]>([]);
   const [ouvert, setOuvert] = useState(false);
   const [actif, setActif] = useState(0);
+  const [enCours, setEnCours] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
@@ -31,11 +32,14 @@ export function RechercheGlobale() {
   useEffect(() => {
     if (q.trim().length < 2) {
       setResultats([]);
+      setEnCours(false);
       return;
     }
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
+      setEnCours(true);
       try {
+        // Une seule liste complète : stock, documents et fournisseurs connectés, affichés ensemble
         const r = await fetch(`/api/recherche?q=${encodeURIComponent(q)}`, { signal: ctrl.signal });
         if (r.ok) {
           setResultats((await r.json()).resultats);
@@ -43,8 +47,10 @@ export function RechercheGlobale() {
         }
       } catch {
         /* requête annulée */
+      } finally {
+        if (!ctrl.signal.aborted) setEnCours(false);
       }
-    }, 200);
+    }, 150);
     return () => {
       clearTimeout(t);
       ctrl.abort();
@@ -73,7 +79,7 @@ export function RechercheGlobale() {
   }
 
   function ouvrir(r?: Resultat) {
-    if (!r) return;
+    if (!r?.href) return;
     setOuvert(false);
     setQ("");
     router.push(r.href);
@@ -100,14 +106,14 @@ export function RechercheGlobale() {
           if (e.key === "Enter") scanOuOuvrir();
           if (e.key === "Escape") ref.current?.blur();
         }}
-        placeholder="Rechercher ou scanner une pièce, un client, une immat…"
+        placeholder="Tout rechercher : pièce, client, immat, n° de document…"
         className="input bg-slate-50/80 pl-9 md:pr-10"
       />
       <BoutonScanCamera libelle="" onScan={(code) => scanOuOuvrir(code)} />
-      {ouvert && resultats.length > 0 && (
+      {ouvert && (resultats.length > 0 || enCours) && (
         <ul className="absolute top-full z-40 mt-2 max-h-[28rem] w-full overflow-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-flottant">
           {resultats.map((r, i) => (
-            <li key={r.href + i}>
+            <li key={(r.href ?? r.titre) + i}>
               <button
                 type="button"
                 onMouseDown={() => ouvrir(r)}
@@ -128,6 +134,7 @@ export function RechercheGlobale() {
               </button>
             </li>
           ))}
+          {enCours && resultats.length === 0 && <li className="px-3 py-2 text-xs text-slate-400">Recherche…</li>}
         </ul>
       )}
     </div>

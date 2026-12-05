@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { CIBLES, filtreRecherche } from "@/lib/recherche";
 import { ErreurMetier } from "@/lib/erreurs";
 import { ajouterJours } from "@/lib/format";
 import { formatEuros, montantLigneHT, resteAPayer, soldeFacture } from "@/lib/montants";
@@ -237,18 +238,17 @@ export async function enregistrerPaiement(
 
 type FiltreFactures = { statutPaiement?: string; q?: string };
 
-function filtreFactures(filtre: FiltreFactures): Prisma.FactureWhereInput {
-  const t = filtre.q?.trim();
+async function filtreFactures(filtre: FiltreFactures): Promise<Prisma.FactureWhereInput> {
   return {
     ...(filtre.statutPaiement ? { statutPaiement: filtre.statutPaiement } : {}),
-    ...(t ? { OR: [{ numero: { contains: t.toUpperCase() } }, { clientNom: { contains: t } }] } : {}),
+    ...(await filtreRecherche(filtre.q, CIBLES.factures)),
   };
 }
 
 /** Totaux sur TOUTES les factures du filtre (la liste affichée, elle, est limitée). */
 export async function totauxFactures(filtre: FiltreFactures = {}) {
   const factures = await db.facture.findMany({
-    where: filtreFactures(filtre),
+    where: await filtreFactures(filtre),
     select: { totalTTC: true, montantPaye: true, ...AVEC_SOLDE },
   });
   return {
@@ -260,7 +260,7 @@ export async function totauxFactures(filtre: FiltreFactures = {}) {
 
 export async function listerFactures(filtre: FiltreFactures = {}) {
   return db.facture.findMany({
-    where: filtreFactures(filtre),
+    where: await filtreFactures(filtre),
     include: AVEC_SOLDE,
     orderBy: { numero: "desc" },
     take: 200,
