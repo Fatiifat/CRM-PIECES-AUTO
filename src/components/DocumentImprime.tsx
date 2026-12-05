@@ -134,7 +134,7 @@ export function DocumentImprime(p: {
       <footer className="border-t border-slate-300 pt-3 text-xs text-slate-600">
         <p className="mb-2">{p.piedDePage}</p>
         <p>
-          {BOUTIQUE.nom} — {BOUTIQUE.formeJuridique} — SIRET {BOUTIQUE.siret} — TVA intracom. {BOUTIQUE.tvaIntra}
+          {BOUTIQUE.nom} — {BOUTIQUE.formeJuridique} — {BOUTIQUE.rcs} — SIRET {BOUTIQUE.siret} — TVA intracom. {BOUTIQUE.tvaIntra}
         </p>
       </footer>
     </div>

@@ -1,15 +1,15 @@
 // Informations de la boutique — affichées sur les devis et factures (mentions légales).
-// À compléter avec les vraies informations.
 export const BOUTIQUE = {
-  nom: "PIECE AUTO TOURCOING",
-  adresse: "12 rue de l'Industrie",
-  codePostal: "59000",
-  ville: "Lille",
-  telephone: "03 00 00 00 00",
-  email: "contact@piecesauto.fr",
-  siret: "000 000 000 00000",
-  tvaIntra: "FR00000000000",
-  formeJuridique: "SARL au capital de 10 000 €",
+  nom: "PIECES AUTO TOURCOING",
+  adresse: "46 rue du Brun Pain",
+  codePostal: "59200",
+  ville: "Tourcoing",
+  telephone: "03 65 67 80 01",
+  email: "piecesautotourcoing59200@gmail.com",
+  siret: "999 741 549 00011",
+  tvaIntra: "FR82999741549",
+  formeJuridique: "SAS", // TODO : ajouter le capital social (« SAS au capital de … € »), mention obligatoire
+  rcs: "RCS Lille Métropole 999 741 549", // greffe compétent pour Tourcoing : à confirmer sur l'extrait Kbis
   validiteDevisJours: 30,
   delaiPaiementJours: 30,
   mentionsFacture:
