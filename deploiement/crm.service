@@ -1,0 +1,22 @@
+[Unit]
+Description=CRM Pieces Auto
+After=network.target
+
+[Service]
+Type=simple
+User=crm
+Group=crm
+WorkingDirectory=/srv/crm/courant
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /srv/crm/courant/node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=3
+# Durcissement : le CRM n'écrit que dans /srv/crm
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/srv/crm
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,89 @@
+# CI / CD du CRM
+#  - À chaque envoi sur GitHub (toutes les branches) : vérification des types, tests, construction.
+#  - Sur la branche main uniquement, si tout est vert : mise en ligne sur le serveur, contrôle que le CRM répond,
+#    retour automatique à la version précédente sinon.
+# Le déploiement reste désactivé tant que la variable DEPLOIEMENT_ACTIF n'est pas « true » (voir deploiement/GUIDE.md).
+name: CI / CD
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # bouton « Run workflow » : relancer une vérification / une mise en ligne à la main
+
+permissions:
+  contents: read
+
+# Une nouvelle version d'une branche de travail annule la vérification en cours ; jamais sur main (déploiement)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verifier:
+    name: Vérifier (types, tests, construction)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: file:./ci.db
+      AUTH_SECRET: valeur-de-test-ci-uniquement-0123456789abcdef
+      CHECKPOINT_DISABLE: "1" # pas de vérification de mise à jour Prisma (réseau inutile, résultats stables)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts du serveur (syntaxe et erreurs courantes)
+        run: |
+          for f in deploiement/*.sh; do bash -n "$f"; done
+          shellcheck -S warning deploiement/*.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Installer
+        run: npm ci --no-audit --no-fund
+      - name: Types
+        run: npx tsc --noEmit
+      - name: Tests
+        run: npm test
+      - name: Construction
+        run: npm run build
+
+  deployer:
+    name: Mettre en ligne
+    needs: verifier
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOIEMENT_ACTIF == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: deploiement-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive de la version
+        run: git archive --format=tar.gz -o crm.tar.gz "$GITHUB_SHA"
+      - name: Accès SSH au serveur
+        env:
+          CLE: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOTE_CONNU: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$CLE" > ~/.ssh/deploiement
+          chmod 600 ~/.ssh/deploiement
+          # Empreinte du serveur fixée à l'avance : on refuse de parler à un autre serveur
+          printf '%s\n' "$HOTE_CONNU" > ~/.ssh/known_hosts
+      - name: Envoi et installation sur le serveur
+        env:
+          HOTE: ${{ secrets.DEPLOY_HOST }}
+          UTILISATEUR: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          OPTS=(-i ~/.ssh/deploiement -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          DEST="/tmp/crm-deploiement-$GITHUB_SHA"
+          ssh "${OPTS[@]}" -p "${PORT:-22}" "$UTILISATEUR@$HOTE" "mkdir -p '$DEST'"
+          scp "${OPTS[@]}" -P "${PORT:-22}" crm.tar.gz deploiement/deployer.sh "$UTILISATEUR@$HOTE:$DEST/"
+          ssh "${OPTS[@]}" -p "${PORT:-22}" "$UTILISATEUR@$HOTE" \
+            "bash '$DEST/deployer.sh' '$DEST/crm.tar.gz' '$GITHUB_SHA'; code=\$?; rm -rf '$DEST'; exit \$code"
+      - name: Nettoyage
+        if: always()
+        run: rm -f ~/.ssh/deploiement

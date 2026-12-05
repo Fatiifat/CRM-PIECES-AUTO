@@ -1,0 +1,4 @@
+# Les scripts du serveur (Linux) doivent garder des fins de ligne Unix, même édités sous Windows
+*.sh text eol=lf
+deploiement/crm.service text eol=lf
+deploiement/Caddyfile text eol=lf

@@ -19,6 +19,8 @@ Avant la mise en service : renseigner les vraies infos boutique dans `src/config
 
 En production sur le PC du comptoir : `npm run build` puis `npm start`.
 
+En ligne (serveur) : mise en ligne automatique depuis GitHub (vérification à chaque envoi, déploiement depuis `main`, retour automatique en cas de problème). Tout est expliqué dans [`deploiement/GUIDE.md`](deploiement/GUIDE.md).
+
 ## Stack
 
 | Élément | Choix | Raison |
