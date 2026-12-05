@@ -1,8 +1,10 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { exigerUtilisateur } from "@/lib/auth";
+import { exigerAdmin, exigerUtilisateur } from "@/lib/auth";
 import { echec, entier, succes, texte } from "@/lib/actions";
+import { ErreurMetier } from "@/lib/erreurs";
+import { anonymiserClient } from "@/services/rgpd";
 import { ajouterVehicule, creerClient, modifierClient, supprimerVehicule, type DonneesClient } from "@/services/clients";
 
 function lireClient(fd: FormData): DonneesClient {
@@ -65,6 +67,20 @@ export async function ajouterVehiculeAction(clientId: string, fd: FormData) {
     echec(`/clients/${clientId}`, e);
   }
   succes(`/clients/${clientId}`, "Véhicule ajouté.");
+}
+
+/** Droit à l'effacement : réservé aux administrateurs, confirmé en tapant ANONYMISER. */
+export async function anonymiserClientAction(clientId: string, fd: FormData) {
+  const u = await exigerAdmin();
+  try {
+    if (texte(fd, "confirmation").toUpperCase() !== "ANONYMISER") {
+      throw new ErreurMetier("Tapez ANONYMISER pour confirmer : l'effacement est définitif.");
+    }
+    await anonymiserClient(clientId, u.nom);
+  } catch (e) {
+    echec(`/clients/${clientId}`, e);
+  }
+  succes(`/clients/${clientId}`, "Données personnelles effacées. Les factures restent conservées (obligation légale).");
 }
 
 export async function supprimerVehiculeAction(clientId: string, vehiculeId: string) {

@@ -22,6 +22,8 @@ export const ACTIONS = {
   COMPTE_ROLE: "Rôle modifié",
   COMPTE_BLOQUE: "Compte bloqué",
   MOT_DE_PASSE: "Mot de passe modifié",
+  CLIENT_ANONYMISE: "Client anonymisé (RGPD)",
+  CLIENT_EXPORTE: "Données client exportées (RGPD)",
 } as const;
 export type Action = keyof typeof ACTIONS;
 

@@ -1,10 +1,11 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { echec, texte } from "@/lib/actions";
 import { utilisateurCourant } from "@/lib/auth";
 import { ErreurMetier } from "@/lib/erreurs";
+import { adresseVisiteur, ipBloquee, noterEchecIp } from "@/lib/limite-connexion";
 import { COOKIE_SESSION, DUREE_SESSION_S, signerSession } from "@/lib/session";
 import { authentifier, BLOCAGE_MINUTES, changerMonMotDePasse, creerPremierAdmin } from "@/services/utilisateurs";
 
@@ -26,12 +27,14 @@ async function ouvrirSession(u: { id: string; nom: string; versionSession: numbe
 }
 
 export async function connexion(fd: FormData) {
+  const refus = `Email ou mot de passe incorrect, compte désactivé, ou trop d'essais (dans ce cas, réessayez dans ${BLOCAGE_MINUTES} minutes).`;
   try {
+    const ip = adresseVisiteur(await headers());
+    if (ipBloquee(ip)) throw new ErreurMetier(refus); // même message : ne rien révéler
     const u = await authentifier(String(fd.get("email") ?? ""), String(fd.get("motDePasse") ?? ""));
     if (!u) {
-      throw new ErreurMetier(
-        `Email ou mot de passe incorrect, compte désactivé, ou trop d'essais (dans ce cas, réessayez dans ${BLOCAGE_MINUTES} minutes).`,
-      );
+      noterEchecIp(ip);
+      throw new ErreurMetier(refus);
     }
     await ouvrirSession(u);
   } catch (e) {
