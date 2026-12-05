@@ -119,6 +119,30 @@ model PrixFournisseur {
   @@unique([produitId, fournisseur])
 }
 
+// Catalogue d'un fournisseur (ex. Safa → marque Technikit) : pièces qu'il peut fournir, hors stock magasin.
+// Rempli par import du fichier tarif ; la quantité viendra du fichier de stock du fournisseur (SFTP).
+model ArticleFournisseur {
+  id             String    @id @default(cuid())
+  fournisseur    String // code de src/config/statuts.ts (bloc provenance)
+  reference      String
+  marque         String?
+  designation    String
+  famille        String?
+  gencode        String? // code-barres
+  prixAchatHT    Int // centimes : prix d'achat chez le fournisseur
+  equivalences   String? // « TRW GDB1330 | FERODO FDB1083 »
+  vehicules      String? // principales applications (« RENAULT CLIO II »)
+  observation    String? // ARRET DE GAMME…
+  remplacePar    String?
+  quantite       Int? // stock chez le fournisseur ; null = inconnu
+  majStock       DateTime?
+  majTarif       DateTime  @default(now())
+  texteRecherche String // tous les champs, normalisés (recherche rapide)
+
+  @@unique([fournisseur, reference])
+  @@index([gencode])
+}
+
 // Journal : toute variation de stock crée un mouvement (jamais modifié ni supprimé)
 model MouvementStock {
   id          String   @id @default(cuid())

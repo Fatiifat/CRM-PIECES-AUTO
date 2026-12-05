@@ -28,6 +28,21 @@ type ProduitTrouve = {
   prixFournisseurs?: Record<string, number>; // prix d'achat HT (centimes) par fournisseur
 };
 
+/** Pièce du catalogue d'un fournisseur (ex. Safa / Technikit), hors stock magasin. */
+type PieceFournisseur = {
+  id: string;
+  fournisseur: string;
+  reference: string;
+  marque: string | null;
+  designation: string;
+  gencode: string | null;
+  prixAchatHT: number;
+  observation: string | null;
+  remplacePar: string | null;
+  quantite: number | null;
+  correspondance: string | null;
+};
+
 export type LigneForm = {
   produitId: string | null; // null = pièce hors catalogue
   reference: string;
@@ -112,6 +127,7 @@ export function FormulaireDevis({
   const [lignes, setLignes] = useState<LigneForm[]>(lignesInitiales);
   const [q, setQ] = useState("");
   const [trouves, setTrouves] = useState<ProduitTrouve[]>([]);
+  const [chezFournisseurs, setChezFournisseurs] = useState<PieceFournisseur[]>([]);
   const [erreur, setErreur] = useState("");
   const [scanInfo, setScanInfo] = useState<{ ok: boolean; texte: string } | null>(null);
   const [enCours, demarrer] = useTransition();
@@ -121,6 +137,21 @@ export function FormulaireDevis({
 
   function ouvrirHorsCatalogue(reference = "") {
     setHorsCat({ reference, designation: "", prix: "", provenance: FOURNISSEURS[0][0], coefficient: "" });
+  }
+
+  /** Pièce du catalogue fournisseur : la ligne est pré-remplie (réf., désignation, prix d'achat, fournisseur), reste la marge. */
+  function choisirChezFournisseur(p: PieceFournisseur) {
+    setHorsCat({
+      reference: p.reference,
+      designation: p.designation,
+      prix: (p.prixAchatHT / 100).toFixed(2).replace(".", ","),
+      provenance: p.fournisseur,
+      coefficient: "",
+    });
+    setScanInfo({ ok: true, texte: `${PROVENANCES[p.fournisseur] ?? p.fournisseur} : ${p.reference} — choisissez la marge puis « Ajouter la ligne ».` });
+    setQ("");
+    setTrouves([]);
+    setChezFournisseurs([]);
   }
 
   function ajouterHorsCatalogue() {
@@ -180,6 +211,23 @@ export function FormulaireDevis({
     if (!codeCamera && trouves[0]) {
       ajouter(trouves[0]);
       setScanInfo({ ok: true, texte: `Ajouté : ${trouves[0].reference} — ${trouves[0].designation}` });
+      return;
+    }
+    // Pas au magasin : code-barres ou référence exacte dans un catalogue fournisseur ?
+    let fournisseurs = chezFournisseurs;
+    if (codeCamera) {
+      try {
+        const r = await fetch(`/api/recherche?type=produits&q=${encodeURIComponent(code)}`);
+        fournisseurs = r.ok ? (await r.json()).fournisseurs ?? [] : [];
+      } catch {
+        fournisseurs = [];
+      }
+    }
+    const exact = fournisseurs.find((p) => p.gencode === code || p.reference === code.toUpperCase());
+    if (exact) {
+      choisirChezFournisseur(exact);
+    } else if (!codeCamera && fournisseurs[0]) {
+      choisirChezFournisseur(fournisseurs[0]);
     } else {
       setScanInfo({ ok: false, texte: `Code inconnu : ${code} — vous pouvez l'ajouter comme pièce hors catalogue.` });
       ouvrirHorsCatalogue(code);
@@ -190,13 +238,18 @@ export function FormulaireDevis({
   useEffect(() => {
     if (q.trim().length < 2) {
       setTrouves([]);
+      setChezFournisseurs([]);
       return;
     }
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
       try {
         const r = await fetch(`/api/recherche?type=produits&q=${encodeURIComponent(q)}`, { signal: ctrl.signal });
-        if (r.ok) setTrouves((await r.json()).produits);
+        if (r.ok) {
+          const j = await r.json();
+          setTrouves(j.produits);
+          setChezFournisseurs(j.fournisseurs ?? []);
+        }
       } catch {
         /* annulée */
       }
@@ -235,6 +288,7 @@ export function FormulaireDevis({
     });
     setQ("");
     setTrouves([]);
+    setChezFournisseurs([]);
     champRecherche.current?.focus();
   }
 
@@ -375,8 +429,8 @@ export function FormulaireDevis({
               + Pièce hors catalogue (référence fournisseur)
             </button>
           )}
-          {trouves.length > 0 && (
-            <ul className="absolute z-10 mt-1 max-h-80 w-full overflow-auto rounded-md border border-slate-200 bg-white shadow-lg">
+          {(trouves.length > 0 || chezFournisseurs.length > 0) && (
+            <ul className="absolute z-10 mt-1 max-h-96 w-full overflow-auto rounded-md border border-slate-200 bg-white shadow-lg">
               {trouves.map((p) => (
                 <li key={p.id}>
                   <button
@@ -390,6 +444,40 @@ export function FormulaireDevis({
                     <span className="shrink-0 text-xs text-slate-500">
                       {p.prixAchatHT > 0 && `achat ${formatEuros(p.prixAchatHT)} · `}vente {formatEuros(p.prixVenteHT)} · stock{" "}
                       <strong className={p.stock === 0 ? "text-red-600" : ""}>{p.stock}</strong>
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {chezFournisseurs.length > 0 && (
+                <li className="border-t border-slate-100 bg-slate-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Chez les fournisseurs</li>
+              )}
+              {chezFournisseurs.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => choisirChezFournisseur(p)}
+                    className="flex w-full justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-orange-50"
+                  >
+                    <span className="min-w-0">
+                      <span className="mr-1.5 rounded bg-marine-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-marine-700">
+                        {PROVENANCES[p.fournisseur] ?? p.fournisseur}
+                      </span>
+                      <span className="font-mono font-medium">{p.reference}</span> — {p.designation}
+                      {p.correspondance && <span className="block text-xs text-slate-500">équivalent de {p.correspondance}</span>}
+                      {p.observation && (
+                        <span className="block text-xs font-medium text-red-600">
+                          {p.observation.toLowerCase()}
+                          {p.remplacePar && ` → remplacée par ${p.remplacePar}`}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-xs text-slate-500">
+                      achat {formatEuros(p.prixAchatHT)}
+                      {p.quantite != null && (
+                        <>
+                          {" "}· dispo <strong className={p.quantite === 0 ? "text-red-600" : ""}>{p.quantite}</strong>
+                        </>
+                      )}
                     </span>
                   </button>
                 </li>

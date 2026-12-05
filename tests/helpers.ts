@@ -21,6 +21,7 @@ export async function viderBase() {
   await db.produit.deleteMany();
   await db.vehicule.deleteMany();
   await db.client.deleteMany();
+  await db.articleFournisseur.deleteMany();
 }
 
 /** Client de test : réutilisé s'il existe déjà (la création refuse les doublons). */
