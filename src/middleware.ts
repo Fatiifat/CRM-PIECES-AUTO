@@ -9,7 +9,10 @@ export async function middleware(req: NextRequest) {
   if (req.nextUrl.pathname.startsWith("/api/")) {
     return NextResponse.json({ erreur: "Non connecté" }, { status: 401 });
   }
-  return NextResponse.redirect(new URL("/connexion", req.url));
+  // Derrière Caddy, req.url vaut localhost:3000 : on renvoie vers l'adresse réellement tapée par l'utilisateur
+  const hote = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? req.nextUrl.host;
+  const protocole = req.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? req.nextUrl.protocol.replace(":", "");
+  return NextResponse.redirect(new URL("/connexion", `${protocole}://${hote}`));
 }
 
 export const config = {
