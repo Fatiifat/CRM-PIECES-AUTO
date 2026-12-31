@@ -143,6 +143,27 @@ model ArticleFournisseur {
   @@index([gencode])
 }
 
+// Délai habituel d'un fournisseur, réglé par la boutique (en attendant un délai transmis par le fournisseur).
+model ReglageFournisseur {
+  fournisseur String   @id // code de src/config/statuts.ts (bloc provenance)
+  delaiJours  Int // 0 = le jour même, 1 = 24 h, 2 = 48 h…
+  heureLimite Int? // après cette heure (Paris), la commande part le lendemain ; null = pas de limite
+  updatedAt   DateTime @updatedAt
+}
+
+// « C'est la bonne pièce » (écran Nouvelle vente) : une référence cherchée, même inconnue du CRM (référence
+// constructeur), est reliée pour toujours à la pièce choisie. Le magasin construit ainsi ses propres équivalences.
+model PieceConfirmee {
+  id          String   @id @default(cuid())
+  recherche   String // référence cherchée, normalisée (402069518r)
+  affichage   String // telle que tapée (402069518R)
+  reference   String // pièce choisie : référence du catalogue fournisseur ou du magasin
+  utilisateur String?
+  createdAt   DateTime @default(now())
+
+  @@unique([recherche, reference])
+}
+
 // Journal : toute variation de stock crée un mouvement (jamais modifié ni supprimé)
 model MouvementStock {
   id          String   @id @default(cuid())

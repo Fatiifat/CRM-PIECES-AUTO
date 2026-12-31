@@ -10,7 +10,7 @@ export default async function NouvelleVente({ searchParams }: { searchParams: Pr
   const c = clientId ? await ficheClient(clientId) : null;
   return (
     <>
-      <h1 className="mb-4">Nouvelle vente</h1>
+      <h1 className="sr-only">Nouvelle vente</h1>
       <EcranVente
         key={c?.id ?? "sans-client"}
         client={
@@ -22,7 +22,8 @@ export default async function NouvelleVente({ searchParams }: { searchParams: Pr
             adresse: [c.adresse, [c.codePostal, c.ville].filter(Boolean).join(" ")].filter(Boolean).join(", "),
             vehicules: c.vehicules.map((v) => ({
               id: v.id,
-              libelle: `${v.marque} ${v.modele}${v.annee ? ` (${v.annee})` : ""}${v.immatriculation ? ` — ${v.immatriculation}` : ""}`,
+              annee: v.annee,
+              libelle: `${v.marque} ${v.modele}${v.immatriculation ? ` — ${v.immatriculation}` : ""}`,
             })),
           }
         }

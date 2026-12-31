@@ -15,6 +15,7 @@ export type LignePanier = {
   tarifHT: number | null; // tarif du fournisseur avant remise, pour information
   tauxTva: number;
   disponible: number | null; // stock magasin vendable (provenance STOCK)
+  recherche?: string; // recherche qui a mené à la pièce (« 1 au panier »)
 };
 
 /** Prix de vente HT de la ligne ; null tant qu'il manque le prix net ou la marge. */

@@ -5,7 +5,8 @@ import { importerCatalogue, type ArticleCatalogue } from "@/services/catalogue-f
 import { creerCommande } from "@/services/commandes";
 import { creerDevis } from "@/services/devis";
 import { creerProduit } from "@/services/produits";
-import { rechercherVente } from "@/services/vente";
+import { delaiLivraison, estFerie } from "@/lib/delais";
+import { confirmerPiece, rechercherVente, reglerDelai } from "@/services/vente";
 import { unClient, unProduit, viderBase } from "./helpers";
 
 beforeEach(viderBase);
@@ -62,6 +63,49 @@ describe("Nouvelle vente : recherche magasin + fournisseurs", () => {
     await unProduit("APL-1", 3);
     expect((await rechercherVente("apl1")).offres).toMatchObject([{ reference: "APL-1", lien: "exacte", fournisseurs: [], magasin: { disponible: 3 } }]);
     expect(await rechercherVente("a")).toEqual({ offres: [], total: 0 });
+  });
+});
+
+describe("Nouvelle vente : mémoire et délais", () => {
+  it("« C'est la bonne pièce » : une référence constructeur inconnue est retrouvée ensuite, avec ses équivalents", async () => {
+    await catalogue();
+    expect((await rechercherVente("402069518R")).offres).toEqual([]);
+    await confirmerPiece("40 20 695-18r", "DF0011", true, "Admin");
+    await confirmerPiece("402069518R", "DF0011", true); // deux fois : un seul lien
+    const { offres } = await rechercherVente("402069518R");
+    expect(offres.map((o) => [o.reference, o.lien, o.dejaChoisie])).toEqual([["DF0011", "choisie", true], ["DF0145", "equivalent", false]]);
+    expect(offres[0].magasin?.reference).toBe("TECDF0011");
+    await confirmerPiece("402069518R", "DF0011", false);
+    expect((await rechercherVente("402069518R")).offres).toEqual([]);
+    await unProduit("APL-9", 1); // pièce du magasin sans fournisseur
+    await confirmerPiece("7701208265", "APL-9", true);
+    expect((await rechercherVente("7701208265")).offres).toMatchObject([{ reference: "APL-9", lien: "choisie" }]);
+    await expect(confirmerPiece("plaquette", "DF0011", true)).rejects.toThrow(/référence/);
+    await expect(confirmerPiece("402069518R", "INCONNUE", true)).rejects.toThrow(/inconnue/);
+  });
+
+  it("délai du fournisseur : heure limite, dimanches et jours fériés sautés, heure de Paris", () => {
+    const jeudi10h = new Date("2026-12-31T09:00:00Z");
+    expect(delaiLivraison({ delaiJours: 0, heureLimite: 11 }, jeudi10h)).toEqual({ libelle: "Aujourd'hui", livraison: "jeu. 31 déc.", colonne: "24h" });
+    expect(delaiLivraison({ delaiJours: 0, heureLimite: 10 }, jeudi10h)).toMatchObject({ libelle: "Sous 48 h", livraison: "sam. 2 janv." });
+    const samedi = new Date("2027-01-02T09:00:00Z");
+    expect(delaiLivraison({ delaiJours: 1, heureLimite: null }, samedi)).toEqual({ libelle: "Sous 48 h", livraison: "lun. 4 janv.", colonne: "48h" });
+    expect(delaiLivraison({ delaiJours: 4, heureLimite: null }, jeudi10h)).toMatchObject({ libelle: "Sous 6 jours", colonne: null });
+    const feries2027 = ["2027-03-29", "2027-05-06", "2027-05-17", "2027-07-14"];
+    expect(feries2027.map((j) => estFerie(new Date(`${j}T12:00:00Z`)))).toEqual([true, true, true, true]);
+    expect(estFerie(new Date("2027-03-30T12:00:00Z"))).toBe(false);
+    expect(delaiLivraison({ delaiJours: 0, heureLimite: null }, new Date("2026-07-01T22:30:00Z")).livraison).toBe("jeu. 2 juil."); // déjà le 2 à Paris
+  });
+
+  it("le délai réglé s'affiche sur les pièces du fournisseur, et rien tant qu'il n'est pas réglé", async () => {
+    await catalogue();
+    expect((await rechercherVente("DF0011")).offres[0].fournisseurs[0].delai).toBeNull();
+    await reglerDelai("SAFA", { delaiJours: 1, heureLimite: 16 });
+    expect((await rechercherVente("DF0011")).offres[0].fournisseurs[0]).toMatchObject({ reglage: { delaiJours: 1, heureLimite: 16 }, delai: { libelle: expect.any(String) } });
+    await reglerDelai("SAFA", null);
+    expect((await rechercherVente("DF0011")).offres[0].fournisseurs[0].delai).toBeNull();
+    await expect(reglerDelai("STOCK", { delaiJours: 1, heureLimite: null })).rejects.toThrow(/inconnu/);
+    await expect(reglerDelai("SAFA", { delaiJours: -1, heureLimite: null })).rejects.toThrow(/Délai/);
   });
 });
 

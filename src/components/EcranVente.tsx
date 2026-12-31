@@ -2,19 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Copy, MapPin, Plus, RotateCcw, Search, ShoppingCart, Trash2, Truck, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { Check, ChevronLeft, ChevronRight, ClipboardList, Columns3, ImageOff, List, RotateCcw, Search, ShoppingCart, X } from "lucide-react";
 import { enregistrerCommandeAction } from "@/app/actions/commandes";
 import { enregistrerDevisAction } from "@/app/actions/devis";
-import { COEFFICIENTS, libelleCoefficient, prixAvecCoefficient } from "@/config/marges";
-import { libelles } from "@/config/statuts";
-import { calculerTotaux, formatEuros } from "@/lib/montants";
-import { aCommander, ajouterAuPanier, blocage, lignesAEnregistrer, prixVente, type LignePanier } from "@/lib/panier";
+import { confirmerPieceAction, reglerDelaiAction } from "@/app/actions/vente";
+import { MARQUES_PRIORITAIRES } from "@/config/marques";
+import type { ReglageDelai } from "@/lib/delais";
+import { formatEuros } from "@/lib/montants";
+import { aCommander, ajouterAuPanier, blocage, lignesAEnregistrer, type LignePanier } from "@/lib/panier";
 import type { OffreVente } from "@/services/vente";
 import { ChampSuggestions } from "./ChampSuggestions";
 import { BoutonScanCamera } from "./ScannerCamera";
+import { achatNet, FicheOffre, venteHT } from "./vente/FicheOffre";
+import { ChoixMarge, PanneauPanier, totauxPanier } from "./vente/PanneauPanier";
 
-const PROVENANCES = libelles("provenance");
 const MEMOIRE = "crm-panier-vente"; // le panier survit à un rechargement de la page (onglet en cours uniquement)
 
 export type ClientVente = {
@@ -23,29 +25,62 @@ export type ClientVente = {
   telephone: string | null;
   pro: boolean;
   adresse: string;
-  vehicules: { id: string; libelle: string }[];
+  vehicules: { id: string; libelle: string; annee: number | null }[];
 };
-
 type Etat = { panier: LignePanier[]; marge: number | null; recherches: string[] };
 
-/** Client → véhicule → pièce → panier → devis ou commande, sans changer d'écran. */
+/** Origine de chaque résultat (cases à cocher du haut). */
+const ORIGINES = ["Déjà choisies au magasin", "Article de notre base", "Références pièces d'origine", "Équivalents de cette pièce", "Référence demandée", "Trouvées par leur nom"] as const;
+type Origine = (typeof ORIGINES)[number];
+function origines(o: OffreVente): Origine[] {
+  const r: Origine[] = [];
+  if (o.dejaChoisie) r.push("Déjà choisies au magasin");
+  if (o.magasin) r.push("Article de notre base");
+  if (o.equivalentDe && /(^|\s)OE(\s|$)/i.test(o.equivalentDe)) r.push("Références pièces d'origine");
+  else if (o.lien === "equivalent") r.push("Équivalents de cette pièce");
+  if (o.lien === "exacte") r.push("Référence demandée");
+  if (o.lien === "texte" && !o.magasin) r.push("Trouvées par leur nom");
+  return r;
+}
+const prio = (marque: string) => MARQUES_PRIORITAIRES.some((m) => m.toLowerCase() === marque.toLowerCase());
+const estReference = (q: string) => q.trim().length >= 4 && /\d/.test(q) && !/\s/.test(q.trim());
+const enStock = (o: OffreVente) => (o.magasin?.disponible ?? 0) > 0;
+const sous = (o: OffreVente, c: "24h" | "48h") => o.fournisseurs.some((f) => f.delai?.colonne === c && f.quantite !== 0);
+const DISPOS = [
+  { nom: "En stock magasin", test: enStock },
+  { nom: "Sous 24 h", test: (o: OffreVente) => sous(o, "24h") },
+  { nom: "Sous 48 h", test: (o: OffreVente) => sous(o, "48h") },
+];
+
 export function EcranVente({ client }: { client: ClientVente | null }) {
   const router = useRouter();
   const [vehiculeId, setVehiculeId] = useState(client?.vehicules[0]?.id ?? "");
   const [q, setQ] = useState("");
+  const [version, setVersion] = useState(0); // relance la même recherche (« Chercher », délai réglé…)
   const [offres, setOffres] = useState<OffreVente[]>([]);
   const [total, setTotal] = useState(0);
   const [cherche, setCherche] = useState(false);
-  const [cherchee, setCherchee] = useState(""); // recherche dont les résultats sont affichés
+  const [cherchee, setCherchee] = useState("");
+  const [relier, setRelier] = useState<string | null>(null); // référence restée sans résultat, à relier à une pièce
   const [{ panier, marge, recherches }, setEtat] = useState<Etat>({ panier: [], marge: null, recherches: [] });
   const [pret, setPret] = useState(false);
-  const [marques, setMarques] = useState<string[]>([]);
+
+  const [masquees, setMasquees] = useState<Origine[]>([]);
+  const [portee, setPortee] = useState<"nos" | "autres" | "toutes">("toutes");
   const [familles, setFamilles] = useState<string[]>([]);
-  const [enMagasin, setEnMagasin] = useState(false);
+  const [marques, setMarques] = useState<string[]>([]);
+  const [filtreMarque, setFiltreMarque] = useState("");
+  const [dispos, setDispos] = useState<string[]>([]);
+  const [colonne, setColonne] = useState(true);
+  const [compact, setCompact] = useState(false);
+  const [images, setImages] = useState(true);
+  const [coches, setCoches] = useState<string[]>([]);
+  const [comparer, setComparer] = useState(false);
+
+  const [ouvert, setOuvert] = useState(false);
   const [livraison, setLivraison] = useState(false);
   const [arriveePrevue, setArriveePrevue] = useState("");
   const [erreur, setErreur] = useState("");
-  const [copie, setCopie] = useState("");
   const [enCours, demarrer] = useTransition();
   const champ = useRef<HTMLInputElement>(null);
 
@@ -61,7 +96,6 @@ export function EcranVente({ client }: { client: ClientVente | null }) {
   useEffect(() => {
     if (pret) sessionStorage.setItem(MEMOIRE, JSON.stringify({ panier, marge, recherches }));
   }, [pret, panier, marge, recherches]);
-  useEffect(() => setVehiculeId(client?.vehicules[0]?.id ?? ""), [client]);
 
   useEffect(() => {
     if (q.trim().length < 2) {
@@ -81,8 +115,6 @@ export function EcranVente({ client }: { client: ClientVente | null }) {
         setOffres(j.offres);
         setTotal(j.total);
         setCherchee(q.trim());
-        setMarques([]);
-        setFamilles([]);
         setErreur("");
         setCherche(false);
       } catch {
@@ -95,14 +127,23 @@ export function EcranVente({ client }: { client: ClientVente | null }) {
       clearTimeout(t);
       ctrl.abort();
     };
+  }, [q, version]);
+  useEffect(() => {
+    // Nouvelle recherche : les filtres de la précédente ne cachent rien
+    setFamilles([]);
+    setMarques([]);
+    setDispos([]);
+    setMasquees([]);
+    setCoches([]);
+    setPortee("toutes");
   }, [q]);
 
   const retenir = (r: string) => {
     const s = r.trim().toUpperCase();
-    if (s.length >= 2) setEtat((e) => ({ ...e, recherches: [s, ...e.recherches.filter((x) => x !== s)].slice(0, 8) }));
+    if (s.length >= 2) setEtat((e) => ({ ...e, recherches: [...e.recherches.filter((x) => x !== s), s].slice(-8) }));
   };
 
-  function ajouter(o: OffreVente, provenance: string) {
+  function ajouter(o: OffreVente, provenance: string, quantite: number) {
     const f = o.fournisseurs.find((x) => x.code === provenance) ?? null;
     const m = o.magasin;
     const ligne: LignePanier = {
@@ -110,35 +151,52 @@ export function EcranVente({ client }: { client: ClientVente | null }) {
       produitId: m?.produitId ?? null,
       reference: m?.reference ?? o.reference,
       refFournisseur: f?.reference ?? null,
-      designation: m ? o.designation : (f?.designation ?? o.designation),
-      quantite: 1,
+      designation: o.designation,
+      quantite,
       provenance,
-      prixAchatHT: m?.prixAchatHT || null,
+      prixAchatHT: achatNet(o),
       coefficient: marge,
       prixVenteFiche: m && m.prixVenteHT > m.prixAchatHT ? m.prixVenteHT : null,
       tarifHT: f?.tarifHT ?? null,
       tauxTva: m?.tauxTva ?? 20,
       disponible: provenance === "STOCK" ? (m?.disponible ?? 0) : null,
+      recherche: cherchee.toUpperCase(),
     };
     setEtat((e) => ({ ...e, panier: ajouterAuPanier(e.panier, ligne) }));
     retenir(cherchee);
     setErreur("");
   }
-  const modifier = (cle: string, c: Partial<LignePanier>) =>
-    setEtat((e) => ({ ...e, panier: e.panier.map((l) => (l.cle === cle ? { ...l, ...c } : l)) }));
+  const changerMarge = (m: number | null) => setEtat((x) => ({ ...x, marge: m, panier: x.panier.map((l) => ({ ...l, coefficient: m })) }));
+  const aRelier = relier ?? (estReference(cherchee) ? cherchee.toUpperCase() : null);
 
-  function nouvelleVente() {
+  async function confirmer(o: OffreVente, oui: boolean) {
+    if (!aRelier) return;
+    const r = await confirmerPieceAction(aRelier, o.reference, oui);
+    if (r.erreur) return setErreur(r.erreur);
+    setErreur("");
+    if (relier) {
+      setRelier(null);
+      setQ(relier); // la référence d'origine trouve maintenant la pièce
+    } else setVersion((v) => v + 1);
+  }
+  async function reglerDelai(code: string, reglage: ReglageDelai | null) {
+    const r = await reglerDelaiAction(code, reglage);
+    if (r.erreur) setErreur(r.erreur);
+    else setVersion((v) => v + 1);
+  }
+
+  function clientSuivant() {
     if (panier.length && !window.confirm("Vider le panier et passer au client suivant ?")) return;
     setEtat({ panier: [], marge, recherches: [] });
     setQ("");
+    setRelier(null);
     setLivraison(false);
     setArriveePrevue("");
     router.push("/vente");
   }
 
-  const aCder = aCommander(panier);
   const bloque = blocage(panier, client?.id ?? null);
-
+  const fermerPanier = useCallback(() => setOuvert(false), []);
   function enregistrer(type: "devis" | "commande") {
     if (bloque || !client) return setErreur(bloque ?? "Choisissez le client.");
     setErreur("");
@@ -155,7 +213,7 @@ export function EcranVente({ client }: { client: ClientVente | null }) {
               source: "MANUELLE",
               modeRemise: livraison && client.pro ? "LIVRAISON" : "RETRAIT",
               adresseLivraison: livraison && client.pro ? client.adresse : undefined,
-              arriveePrevue: Object.keys(aCder).length ? arriveePrevue : undefined,
+              arriveePrevue: Object.keys(aCommander(panier)).length ? arriveePrevue : undefined,
               lignes,
             });
       if (r?.erreur) {
@@ -165,495 +223,508 @@ export function EcranVente({ client }: { client: ClientVente | null }) {
     });
   }
 
-  const compter = (cle: (o: OffreVente) => string | null) => {
+  // ---- Filtres
+  const compter = (cles: (o: OffreVente) => string[]) => {
     const m = new Map<string, number>();
-    for (const o of offres) {
-      const k = cle(o);
-      if (k) m.set(k, (m.get(k) ?? 0) + 1);
-    }
-    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    for (const o of offres) for (const k of cles(o)) m.set(k, (m.get(k) ?? 0) + 1);
+    return m;
   };
-  const parMarque = useMemo(() => compter((o) => o.marque), [offres]); // eslint-disable-line react-hooks/exhaustive-deps
-  const parFamille = useMemo(() => compter((o) => o.famille), [offres]); // eslint-disable-line react-hooks/exhaustive-deps
-  const nbMagasin = offres.filter((o) => (o.magasin?.disponible ?? 0) > 0).length;
-  const visibles = offres.filter(
-    (o) =>
-      (!marques.length || marques.includes(o.marque)) &&
+  const nbOrigines = compter(origines);
+  const parFamille = [...compter((o) => (o.famille ? [o.famille] : []))].sort((a, b) => b[1] - a[1]);
+  const parMarque = [...compter((o) => [o.marque])].sort((a, b) => Number(prio(b[0])) - Number(prio(a[0])) || b[1] - a[1]);
+  const nosMarques = new Set(offres.filter((o) => o.magasin || prio(o.marque)).map((o) => o.marque));
+  const nbNos = offres.filter((o) => nosMarques.has(o.marque)).length;
+  const visibles = offres.filter((o) => {
+    const og = origines(o);
+    return (
+      (!og.length || og.some((x) => !masquees.includes(x))) &&
+      (portee === "toutes" || (portee === "nos") === nosMarques.has(o.marque)) &&
       (!familles.length || (o.famille !== null && familles.includes(o.famille))) &&
-      (!enMagasin || (o.magasin?.disponible ?? 0) > 0),
-  );
-  const groupes = [...new Set(visibles.map((o) => o.marque))].map((m) => ({ marque: m, offres: visibles.filter((o) => o.marque === m) }));
-
-  const totaux = calculerTotaux(
-    panier.map((l) => ({ quantite: l.quantite, prixUnitaireHT: prixVente(l) ?? 0, remisePct: 0, tauxTva: l.tauxTva })),
-  );
-  const incomplet = panier.some((l) => prixVente(l) === null);
+      (!marques.length || marques.includes(o.marque)) &&
+      (!dispos.length || DISPOS.some((d) => dispos.includes(d.nom) && d.test(o)))
+    );
+  });
+  const groupes = [...new Set(visibles.map((o) => o.marque))]
+    .sort((a, b) => Number(prio(b)) - Number(prio(a)))
+    .map((marque) => ({ marque, offres: visibles.filter((o) => o.marque === marque) }));
+  const magasinSeul = dispos.length === 1 && dispos[0] === DISPOS[0].nom;
+  const aComparer = offres.filter((o) => coches.includes(o.cle));
+  const repere = offres.find((o) => o.lien === "exacte" || o.dejaChoisie);
+  const nbArticles = panier.reduce((s, l) => s + l.quantite, 0);
+  const totalHT = totauxPanier(panier).totalHT;
+  const vehicule = client?.vehicules.find((v) => v.id === vehiculeId);
 
   return (
-    <div className="space-y-4">
-      {/* 1. Client · 2. Véhicule · 3. Pièce */}
-      <div className="carte grid gap-4 p-4 lg:grid-cols-[1fr_1fr_1.6fr_auto] lg:items-start">
-        <div>
-          <p className="label">1. Client</p>
+    <div data-pleine-largeur className="-mx-4 -mt-4 min-h-[calc(100vh-4rem)] bg-white pb-24 md:-mx-6 md:-mt-6 lg:-mx-8 lg:-mt-8">
+      {/* Barre : 1 client, 2 véhicule, 3 référence, panier */}
+      <div className="flex flex-wrap items-stretch border-b border-slate-200">
+        <Etape n={1} fait={!!client} titre="Client" className="min-w-[14rem] flex-1">
           {client ? (
-            <div className="flex h-10 items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 text-sm">
-              <span className="truncate font-medium">{client.nom}</span>
-              <Link href="/vente" className="shrink-0 text-xs text-slate-500 hover:text-orange-600">
+            <p className="flex items-center gap-2">
+              <span className="truncate font-bold">{client.nom}</span>
+              <Link href="/vente" className="shrink-0 text-xs text-slate-500 hover:text-red-700 hover:underline">
                 changer
               </Link>
-            </div>
+            </p>
           ) : (
-            <ChampSuggestions type="clients" placeholder="Nom, téléphone, immat…" lien="/vente?clientId={id}" autoFocus />
+            <div>
+              <ChampSuggestions type="clients" placeholder="Nom, téléphone, immat…" lien="/vente?clientId={id}" inputClassName="h-8" autoFocus />
+              <Link href="/clients/nouveau?retour=vente" className="text-xs text-slate-500 hover:text-red-700 hover:underline">
+                + Créer le client
+              </Link>
+            </div>
           )}
-          {!client && (
-            <Link href="/clients/nouveau?retour=vente" className="lien mt-1 inline-block text-xs">
-              + Nouveau client
-            </Link>
-          )}
-        </div>
-        <div>
-          <label className="label" htmlFor="vente-vehicule">
-            2. Véhicule
-          </label>
-          <select id="vente-vehicule" value={vehiculeId} onChange={(e) => setVehiculeId(e.target.value)} disabled={!client} className="input disabled:bg-slate-50 disabled:text-slate-400">
-            <option value="">{client ? "Sans véhicule" : "Choisissez d'abord le client"}</option>
+        </Etape>
+        <Etape
+          n={2}
+          fait={!!vehicule}
+          titre={
+            <>
+              Véhicule {vehicule?.annee && <span className="ml-1 rounded bg-slate-200 px-1.5 text-[11px] font-semibold text-marine-950">{vehicule.annee}</span>}
+            </>
+          }
+          className="min-w-[13rem] flex-1"
+        >
+          <select value={vehiculeId} onChange={(e) => setVehiculeId(e.target.value)} disabled={!client} aria-label="Véhicule" className="-ml-1 w-full truncate bg-transparent font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:font-normal disabled:text-slate-400">
+            <option value="">{client ? "Sans véhicule" : "Après le client"}</option>
             {client?.vehicules.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.libelle}
               </option>
             ))}
           </select>
-        </div>
+        </Etape>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             retenir(q);
+            setVersion((v) => v + 1);
           }}
+          className="flex min-w-[20rem] flex-[1.6] items-center gap-2 border-b-2 border-accent px-3 py-2"
         >
-          <label className="label" htmlFor="vente-piece">
-            3. Pièce : référence (TRW, Bosch, Technikit…), code-barres ou nom
-          </label>
-          <div className="flex gap-1">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
-              <input
-                id="vente-piece"
-                ref={champ}
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="GDB1330, PF0001, plaquette…"
-                autoFocus={!!client}
-                autoComplete="off"
-                className="input px-9"
-              />
-              {q && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQ("");
-                    champ.current?.focus();
-                  }}
-                  aria-label="Effacer la recherche"
-                  className="absolute right-2 top-2 rounded p-1 text-slate-400 hover:text-slate-700"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-            <BoutonScanCamera libelle="" onScan={(code) => setQ(code)} />
+          <Pastille n={3} />
+          <div className="relative min-w-0 flex-1">
+            <label htmlFor="vente-piece" className="text-xs text-slate-500">
+              Référence, code-barres ou nom
+            </label>
+            <input id="vente-piece" ref={champ} value={q} onChange={(e) => setQ(e.target.value)} placeholder="GDB1330, DF0011…" autoFocus={!!client} autoComplete="off" className="block w-full bg-transparent pr-6 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400 focus:outline-none" />
+            {q && (
+              <button type="button" onClick={() => (setQ(""), champ.current?.focus())} aria-label="Effacer la recherche" className="absolute bottom-0.5 right-0 text-slate-400 hover:text-slate-700">
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
+          <BoutonScanCamera libelle="" onScan={(code) => setQ(code)} />
+          <button className="btn h-10 bg-accent text-white hover:bg-accent-fonce">
+            <Search className="h-4 w-4" /> Chercher
+          </button>
         </form>
-        <button type="button" onClick={nouvelleVente} className="btn-secondaire lg:mt-[22px]">
-          <RotateCcw className="h-4 w-4" /> Client suivant
-        </button>
+        <div className="flex flex-wrap items-center gap-3 px-3 py-2">
+          <Link href={client ? `/commandes/nouvelle?clientId=${client.id}` : "/commandes/nouvelle"} className="btn-secondaire h-10 whitespace-normal px-3 text-left text-xs font-semibold leading-tight">
+            <ClipboardList className="h-4 w-4" /> Commande classique
+          </Link>
+          <button type="button" onClick={() => setOuvert(true)} className="flex items-center gap-2 text-left" aria-label={`Ouvrir le panier, ${nbArticles} article(s)`}>
+            <span className="relative rounded-lg bg-nuit p-2.5 text-white">
+              <ShoppingCart className="h-5 w-5" />
+              {nbArticles > 0 && <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[11px] font-bold">{nbArticles}</span>}
+            </span>
+            <span className="text-xs text-slate-500">
+              Panier
+              <span className="block whitespace-nowrap text-sm font-bold text-marine-950">{formatEuros(totalHT)} HT</span>
+            </span>
+          </button>
+          <button type="button" onClick={clientSuivant} className="flex items-center gap-1.5 text-left text-xs font-semibold leading-tight hover:text-red-700">
+            <RotateCcw className="h-4 w-4" /> Nouveau
+            <br />
+            client
+          </button>
+          <a href="https://www.partslink24.com" target="_blank" rel="noreferrer" title="Ouvrir partslink24 (vos identifiants)" className="text-xs font-bold text-sky-800 hover:underline">
+            partslink24
+          </a>
+        </div>
       </div>
 
+      {/* Recherches de cette commande */}
       {recherches.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-500">Recherches de cette vente :</span>
-          {recherches.map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => setQ(r)}
-              className={`rounded-full border px-3 py-1 font-mono ${r === cherchee.toUpperCase() ? "border-nuit bg-nuit text-white" : "border-slate-200 bg-white hover:border-orange-300"}`}
-            >
-              {r}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2 text-xs">
+          <span className="text-slate-600">Recherches de cette commande</span>
+          {recherches.map((r) => {
+            const nb = panier.filter((l) => l.recherche === r).reduce((s, l) => s + l.quantite, 0);
+            const active = r === cherchee.toUpperCase();
+            return (
+              <span key={r} className={`inline-flex items-center gap-2 rounded border px-2.5 py-1 ${active ? "border-marine-950 bg-marine-950 text-white" : "border-slate-300"}`}>
+                <button type="button" onClick={() => setQ(r)} className="font-mono font-bold">
+                  {r}
+                </button>
+                {nb > 0 && <span className={active ? "text-orange-300" : "text-red-700"}>{nb} au panier</span>}
+                <button type="button" onClick={() => setEtat((e) => ({ ...e, recherches: e.recherches.filter((x) => x !== r) }))} aria-label={`Oublier ${r}`} className="opacity-60 hover:opacity-100">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            );
+          })}
         </div>
       )}
 
-      <div className="grid items-start gap-4 xl:grid-cols-[190px_minmax(0,1fr)_360px]">
-        {/* Filtres */}
-        <aside className="carte space-y-4 p-4 text-sm max-xl:hidden">
-          <div>
-            <p className="label">Disponibilité</p>
-            <Case coche={enMagasin} onChange={setEnMagasin} libelle="En magasin" nb={nbMagasin} />
-          </div>
-          <Filtre titre="Marque" options={parMarque} choix={marques} onChange={setMarques} />
-          <Filtre titre="Famille" options={parFamille} choix={familles} onChange={setFamilles} />
-        </aside>
+      {relier && (
+        <p className="flex flex-wrap items-center gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900">
+          <span>
+            Trouvez la pièce qui remplace <strong className="font-mono">{relier}</strong>, puis cliquez « C'est la bonne pièce » : le CRM la retiendra.
+          </span>
+          <button type="button" onClick={() => setRelier(null)} className="underline">
+            Annuler
+          </button>
+        </p>
+      )}
+      {erreur && !ouvert && (
+        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">
+          {erreur}
+        </p>
+      )}
 
-        {/* Résultats */}
-        <section className="min-w-0 space-y-4" aria-live="polite">
-          {q.trim().length < 2 ? (
-            <div className="carte py-14 text-center text-sm text-slate-500">
-              <Search className="mx-auto mb-3 h-6 w-6 text-slate-300" />
-              Tapez ou scannez une référence : le stock du magasin et les fournisseurs s'affichent ensemble.
-            </div>
-          ) : offres.length === 0 ? (
-            <div className="carte py-14 text-center text-sm text-slate-500">
-              {cherche ? (
-                "Recherche…"
-              ) : (
-                <>
-                  <p className="font-medium text-marine-950">Aucune pièce pour « {cherchee} ».</p>
-                  <p className="mt-1">Les références constructeur (Renault, Peugeot…) ne sont pas encore dans le CRM. Essayez la référence d'une marque : TRW, Bosch, Valeo…</p>
-                </>
-              )}
-            </div>
+      {q.trim().length < 2 ? (
+        <p className="px-4 py-20 text-center text-sm text-slate-500">{client ? "Tapez ou scannez la référence." : "Choisissez le client, puis tapez ou scannez la référence."}</p>
+      ) : offres.length === 0 ? (
+        <div className="px-4 py-16 text-center text-sm">
+          {cherche ? (
+            <p className="text-slate-500">Recherche…</p>
           ) : (
             <>
-              <p className={`text-xs text-slate-500 ${cherche ? "opacity-50" : ""}`}>
-                {visibles.length} pièce(s) pour « {cherchee} »{total > offres.length && ` (les ${offres.length} premières sur ${total} : précisez la recherche)`}
+              <p className="font-semibold">Aucune pièce pour « {cherchee} ».</p>
+              {!relier && estReference(cherchee) && (
+                <>
+                  <p className="mx-auto mt-1 max-w-lg text-slate-600">Le CRM ne connaît pas encore cette référence. Reliez-la une fois à la bonne pièce : il la trouvera ensuite tout seul.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retenir(cherchee);
+                      setRelier(cherchee.toUpperCase());
+                      setQ("");
+                      champ.current?.focus();
+                    }}
+                    className="btn-primaire mt-4"
+                  >
+                    Relier {cherchee.toUpperCase()} à une pièce
+                  </button>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* À quoi correspond la recherche */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-2 text-[13px]">
+            <div>
+              <p>
+                <strong className="font-mono">{cherchee.toUpperCase()}</strong> correspond à :{" "}
+                {parFamille.slice(0, 4).map(([f, n], i) => (
+                  <span key={f}>
+                    {i > 0 && ", "}
+                    <strong>{f}</strong> ({n})
+                  </span>
+                ))}
+                {!parFamille.length && `${total} pièce(s)`}
               </p>
+              {repere && repere.equivalences.length > 0 && (
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Autres marques pour cette référence : <strong>{repere.equivalences.slice(0, 6).join(", ")}</strong>
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-slate-600">
+                Pièce voulue
+                <select value={familles.length === 1 ? familles[0] : ""} onChange={(e) => setFamilles(e.target.value ? [e.target.value] : [])} className="input h-9 w-44 py-0">
+                  <option value="">Toutes</option>
+                  {parFamille.map(([f]) => (
+                    <option key={f}>{f}</option>
+                  ))}
+                </select>
+              </label>
+              {estReference(cherchee) && !relier && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    retenir(cherchee);
+                    setRelier(cherchee.toUpperCase());
+                    setQ("");
+                    champ.current?.focus();
+                  }}
+                  className="btn-secondaire h-9 px-3 text-xs font-semibold"
+                >
+                  Ce n'est pas la bonne pièce
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 border-b border-slate-200 px-4 py-2 text-xs">
+            {ORIGINES.map((x) => {
+              const n = nbOrigines.get(x) ?? 0;
+              return (
+                <label key={x} className={`flex items-center gap-1.5 ${n ? "" : "text-slate-400"}`}>
+                  <input type="checkbox" checked={!masquees.includes(x)} disabled={!n} onChange={(e) => setMasquees((l) => (e.target.checked ? l.filter((y) => y !== x) : [...l, x]))} className="h-3.5 w-3.5 accent-red-700" />
+                  {x} ({n})
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="flex items-start">
+            {/* Colonne de gauche */}
+            {colonne && (
+              <aside className="w-44 shrink-0 space-y-4 border-r border-slate-200 p-3 text-xs max-lg:hidden">
+                <div className="space-y-1">
+                  {(
+                    [
+                      ["nos", "Nos marques", nbNos],
+                      ["autres", "Autres", offres.length - nbNos],
+                      ["toutes", "Toutes", offres.length],
+                    ] as const
+                  ).map(([v, l, n]) => (
+                    <button key={v} type="button" onClick={() => setPortee(v)} aria-pressed={portee === v} className={`flex w-full justify-between rounded px-2 py-1.5 ${portee === v ? "bg-marine-950 font-bold text-white" : "hover:bg-slate-100"}`}>
+                      {l} <span className="tabular-nums">{n}</span>
+                    </button>
+                  ))}
+                </div>
+                <Filtre titre="Groupe de produits" options={parFamille} choix={familles} onChange={setFamilles} />
+                <Filtre titre="Fabricant" options={parMarque.filter(([m]) => m.toLowerCase().includes(filtreMarque.trim().toLowerCase()))} choix={marques} onChange={setMarques} marquerPrio>
+                  <div className="relative mb-1">
+                    <input value={filtreMarque} onChange={(e) => setFiltreMarque(e.target.value)} aria-label="Chercher un fabricant" className="h-7 w-full rounded border border-slate-300 pl-2 pr-7" />
+                    <Search className="absolute right-2 top-1.5 h-3.5 w-3.5 text-slate-400" />
+                  </div>
+                </Filtre>
+                <Filtre titre="Disponibilité" options={DISPOS.map((d) => [d.nom, offres.filter(d.test).length])} choix={dispos} onChange={setDispos} />
+              </aside>
+            )}
+
+            <section className="min-w-0 flex-1" aria-live="polite">
+              {/* Barre grise */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 bg-slate-600 px-3 py-2 text-xs text-white">
+                <button type="button" onClick={() => setColonne((v) => !v)} aria-label={colonne ? "Cacher les filtres" : "Montrer les filtres"} className="max-lg:hidden">
+                  {colonne ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                </button>
+                <button type="button" onClick={() => setComparer(true)} disabled={aComparer.length < 2} title="Cochez au moins 2 pièces" className="flex items-center gap-1.5 font-semibold disabled:text-slate-300">
+                  <Columns3 className="h-4 w-4" /> Comparer la sélection {aComparer.length > 0 && `(${aComparer.length})`}
+                </button>
+                <button type="button" aria-pressed={compact} onClick={() => setCompact((v) => !v)} className={`flex items-center gap-1.5 font-semibold ${compact ? "text-orange-300" : ""}`}>
+                  <List className="h-4 w-4" /> Compact
+                </button>
+                <button type="button" aria-pressed={!images} onClick={() => setImages((v) => !v)} className="flex items-center gap-1.5 font-semibold">
+                  <ImageOff className="h-4 w-4" /> {images ? "Masquer" : "Montrer"} les images
+                </button>
+                <button type="button" aria-pressed={magasinSeul} onClick={() => setDispos(magasinSeul ? [] : [DISPOS[0].nom])} className={`flex items-center gap-1.5 font-semibold ${magasinSeul ? "text-emerald-300" : ""}`}>
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" /> Uniquement en magasin
+                </button>
+                <label className="ml-auto flex items-center gap-1.5">
+                  Marge <ChoixMarge marge={marge} onChange={changerMarge} className="h-7" />
+                </label>
+              </div>
+              <div className="flex items-center justify-between bg-slate-500 px-3 py-1.5 text-xs font-semibold text-white">
+                <span>{familles.length === 1 ? familles[0] : (parFamille[0]?.[0] ?? "Pièces")}</span>
+                <span>
+                  {visibles.length} article(s){total > offres.length && ` affichés sur ${total}`}
+                </span>
+              </div>
+              {visibles.some(enStock) && (
+                <p className="px-3 py-2 text-xs">
+                  <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-emerald-600" />
+                  <strong>En stock au magasin</strong> à servir tout de suite
+                </p>
+              )}
               {groupes.map((g) => (
-                <div key={g.marque} className="carte overflow-hidden p-0">
-                  <h2 className="border-b border-slate-200 bg-slate-50 px-4 py-2.5">
-                    {g.marque} <span className="font-normal text-slate-400">({g.offres.length})</span>
+                <div key={g.marque}>
+                  <h2 className="flex flex-wrap items-center gap-2 border-y border-slate-200 bg-slate-200/70 px-3 py-1.5 text-[13px] font-bold uppercase">
+                    <input
+                      type="checkbox"
+                      aria-label={`Cocher toutes les pièces ${g.marque}`}
+                      checked={g.offres.every((o) => coches.includes(o.cle))}
+                      onChange={(e) => {
+                        const cles = g.offres.map((o) => o.cle);
+                        setCoches((l) => (e.target.checked ? [...new Set([...l, ...cles])] : l.filter((x) => !cles.includes(x))));
+                      }}
+                      className="h-4 w-4 accent-red-700"
+                    />
+                    {g.marque}
+                    {prio(g.marque) && <Etiquette className="bg-orange-400 text-marine-950">★ Prio</Etiquette>}
+                    {g.offres.some((o) => o.magasin) && <Etiquette className="bg-white text-emerald-800">✓ Notre BD</Etiquette>}
                   </h2>
-                  <ul className="divide-y divide-slate-100">
+                  <ul className="divide-y divide-slate-200">
                     {g.offres.map((o) => (
-                      <FicheOffre key={o.cle} o={o} marge={marge} panier={panier} onAjouter={ajouter} onChercher={setQ} />
+                      <FicheOffre
+                        key={o.cle}
+                        o={o}
+                        marge={marge}
+                        compact={compact}
+                        images={images}
+                        coche={coches.includes(o.cle)}
+                        aRelier={aRelier}
+                        enLiaison={relier !== null}
+                        onCocher={(v) => setCoches((l) => (v ? [...l, o.cle] : l.filter((x) => x !== o.cle)))}
+                        onAjouter={ajouter}
+                        onChercher={setQ}
+                        onConfirmer={confirmer}
+                        onReglerDelai={reglerDelai}
+                      />
                     ))}
                   </ul>
                 </div>
               ))}
-              {visibles.length === 0 && <div className="carte text-center text-sm text-slate-500">Aucune pièce avec ces filtres.</div>}
-            </>
-          )}
-        </section>
-
-        {/* Panier */}
-        <aside className="carte space-y-4 p-4 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2">
-              <ShoppingCart className="h-4 w-4 text-accent" /> Panier ({panier.reduce((s, l) => s + l.quantite, 0)})
-            </h2>
-            <label className="flex items-center gap-1.5 text-xs text-slate-500">
-              Marge
-              <select
-                value={marge ?? ""}
-                onChange={(e) => {
-                  const m = Number(e.target.value) || null;
-                  setEtat((x) => ({ ...x, marge: m, panier: x.panier.map((l) => ({ ...l, coefficient: m })) }));
-                }}
-                className="input h-8 w-auto py-0 text-xs"
-                title="Appliquée à toutes les pièces ; modifiable ligne par ligne"
-              >
-                <option value="">Choisir…</option>
-                {COEFFICIENTS.map((c) => (
-                  <option key={c} value={c}>
-                    {libelleCoefficient(c)}
-                  </option>
-                ))}
-              </select>
-            </label>
+              {!visibles.length && <p className="px-4 py-12 text-center text-sm text-slate-500">Aucune pièce avec ces filtres.</p>}
+            </section>
           </div>
+        </>
+      )}
 
-          {panier.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">Vide. Il garde vos pièces pendant vos recherches.</p>
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {panier.map((l) => (
-                <LignePanierVue key={l.cle} l={l} onModifier={(c) => modifier(l.cle, c)} onRetirer={() => setEtat((e) => ({ ...e, panier: e.panier.filter((x) => x.cle !== l.cle) }))} />
-              ))}
-            </ul>
-          )}
+      {/* Barre du panier */}
+      {nbArticles > 0 && !ouvert && (
+        <div className="fixed bottom-5 left-1/2 z-30 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-4 rounded-xl bg-marine-950 py-2 pl-4 pr-2 text-sm text-white shadow-flottant lg:left-[calc(50%+136px)]">
+          <ShoppingCart className="h-4 w-4 shrink-0" />
+          <span>
+            <strong>
+              {nbArticles} article{nbArticles > 1 ? "s" : ""}
+            </strong>{" "}
+            au panier, gardé pendant vos recherches
+          </span>
+          <button type="button" onClick={() => setOuvert(true)} className="shrink-0 rounded-lg bg-accent px-4 py-2 font-semibold hover:bg-accent-fonce">
+            Voir le panier
+          </button>
+        </div>
+      )}
+      {ouvert && (
+        <PanneauPanier
+          panier={panier}
+          marge={marge}
+          client={client}
+          livraison={livraison}
+          arriveePrevue={arriveePrevue}
+          bloque={bloque}
+          erreur={erreur}
+          enCours={enCours}
+          onFermer={fermerPanier}
+          onMarge={changerMarge}
+          onModifier={(cle, c) => setEtat((e) => ({ ...e, panier: e.panier.map((l) => (l.cle === cle ? { ...l, ...c } : l)) }))}
+          onRetirer={(cle) => setEtat((e) => ({ ...e, panier: e.panier.filter((l) => l.cle !== cle) }))}
+          onLivraison={setLivraison}
+          onArrivee={setArriveePrevue}
+          onEnregistrer={enregistrer}
+        />
+      )}
+      {comparer && <Comparaison offres={aComparer} marge={marge} onFermer={() => setComparer(false)} onAjouter={ajouter} />}
+    </div>
+  );
+}
 
-          {Object.entries(aCder).map(([code, pieces]) => (
-            <div key={code} className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-semibold text-amber-900">À commander chez {PROVENANCES[code] ?? code}</p>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(pieces.map((p) => `${p.reference} x ${p.quantite}`).join("\n"));
-                      setCopie(code);
-                    } catch {
-                      setErreur("La copie n'a pas marché : recopiez la liste à la main.");
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 font-medium text-amber-900 hover:underline"
-                >
-                  <Copy className="h-3 w-3" /> {copie === code ? "Copié" : "Copier la liste"}
-                </button>
-              </div>
-              <p className="mt-1 font-mono">{pieces.map((p) => `${p.reference} × ${p.quantite}`).join(", ")}</p>
-              <p className="mt-1.5 text-amber-800">Le CRM n'envoie rien au fournisseur : passez la commande chez lui.</p>
-            </div>
-          ))}
+function Pastille({ n, fait = false }: { n: number; fait?: boolean }) {
+  return <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${fait ? "bg-emerald-600" : "bg-accent"}`}>{fait ? <Check className="h-3.5 w-3.5" strokeWidth={3} aria-label="fait" /> : n}</span>;
+}
 
-          {panier.length > 0 && (
-            <>
-              <dl className="space-y-1 border-t border-slate-200 pt-3 text-sm tabular-nums">
-                <div className="flex justify-between text-slate-500">
-                  <dt>Total HT</dt>
-                  <dd>{formatEuros(totaux.totalHT)}</dd>
-                </div>
-                <div className="flex justify-between text-base font-semibold">
-                  <dt>Total TTC</dt>
-                  <dd>{formatEuros(totaux.totalTTC)}</dd>
-                </div>
-                {incomplet && <p className="text-xs text-amber-700">Total incomplet : il manque un prix ou une marge.</p>}
-              </dl>
-              {client?.pro && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={livraison} onChange={(e) => setLivraison(e.target.checked)} className="h-4 w-4 accent-orange-600" />
-                  <Truck className="h-4 w-4 text-slate-400" /> Livrer ce client (commande)
-                </label>
-              )}
-              {Object.keys(aCder).length > 0 && (
-                <label className="block text-xs text-slate-500">
-                  Arrivée prévue au magasin (commande)
-                  <input type="date" value={arriveePrevue} onChange={(e) => setArriveePrevue(e.target.value)} className="input mt-1 h-9" />
-                </label>
-              )}
-            </>
-          )}
-          {(erreur || (panier.length > 0 && bloque)) && (
-            <p role="alert" className={`text-sm ${erreur ? "text-red-700" : "text-slate-500"}`}>
-              {erreur || bloque}
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => enregistrer("devis")} disabled={enCours || !!bloque} className="btn-secondaire">
-              Faire le devis
-            </button>
-            <button type="button" onClick={() => enregistrer("commande")} disabled={enCours || !!bloque} className="btn-primaire">
-              {enCours ? "Un instant…" : "Créer la commande"}
-            </button>
-          </div>
-        </aside>
+function Etape({ n, fait, titre, className, children }: { n: number; fait: boolean; titre: React.ReactNode; className: string; children: React.ReactNode }) {
+  return (
+    <div className={`flex items-center gap-2.5 border-r border-slate-200 px-3 py-2 ${className}`}>
+      <Pastille n={n} fait={fait} />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="text-xs text-slate-500">{titre}</p>
+        {children}
       </div>
     </div>
   );
 }
 
-function Case({ coche, onChange, libelle, nb }: { coche: boolean; onChange: (v: boolean) => void; libelle: string; nb: number }) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 py-1">
-      <input type="checkbox" checked={coche} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 shrink-0 accent-orange-600" />
-      <span className="min-w-0 flex-1 truncate" title={libelle}>
-        {libelle}
-      </span>
-      <span className="text-xs tabular-nums text-slate-400">{nb}</span>
-    </label>
-  );
+function Etiquette({ className, children }: { className: string; children: React.ReactNode }) {
+  return <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold normal-case ${className}`}>{children}</span>;
 }
 
-function Filtre({ titre, options, choix, onChange }: { titre: string; options: [string, number][]; choix: string[]; onChange: (v: string[]) => void }) {
-  if (!options.length) return null;
+function Filtre({ titre, options, choix, onChange, marquerPrio = false, children }: { titre: string; options: [string, number][]; choix: string[]; onChange: (v: string[]) => void; marquerPrio?: boolean; children?: React.ReactNode }) {
   return (
     <div>
-      <p className="label">{titre}</p>
-      {options.map(([o, nb]) => (
-        <Case key={o} libelle={o} nb={nb} coche={choix.includes(o)} onChange={(v) => onChange(v ? [...choix, o] : choix.filter((x) => x !== o))} />
+      <p className="mb-1 flex items-center justify-between border-b border-slate-200 pb-1 font-bold">
+        {titre}
+        {choix.length > 0 && (
+          <button type="button" onClick={() => onChange([])} aria-label={`Effacer le filtre ${titre}`} className="text-slate-400 hover:text-red-700">
+            <RotateCcw className="h-3 w-3" />
+          </button>
+        )}
+      </p>
+      {children}
+      {options.map(([o, n]) => (
+        <label key={o} className="flex cursor-pointer items-center gap-1.5 py-0.5">
+          <input type="checkbox" checked={choix.includes(o)} onChange={(e) => onChange(e.target.checked ? [...choix, o] : choix.filter((x) => x !== o))} className="h-3.5 w-3.5 shrink-0 accent-red-700" />
+          <span className={`min-w-0 flex-1 truncate ${n ? "text-red-800" : "text-slate-400"}`} title={o}>
+            {o} ({n})
+          </span>
+          {marquerPrio && prio(o) && <Etiquette className="bg-orange-100 text-orange-900">★ Prio</Etiquette>}
+        </label>
       ))}
     </div>
   );
 }
 
-function FicheOffre({
-  o,
-  marge,
-  panier,
-  onAjouter,
-  onChercher,
-}: {
-  o: OffreVente;
-  marge: number | null;
-  panier: LignePanier[];
-  onAjouter: (o: OffreVente, provenance: string) => void;
-  onChercher: (q: string) => void;
-}) {
-  const ref = o.magasin?.reference ?? o.reference;
-  const auPanier = (p: string) => panier.find((l) => l.cle === `${p}:${ref}`)?.quantite ?? 0;
-  const m = o.magasin;
-  const vente = m ? (marge && m.prixAchatHT ? prixAvecCoefficient(m.prixAchatHT, marge) : m.prixVenteHT > m.prixAchatHT ? m.prixVenteHT : null) : null;
+function Comparaison({ offres, marge, onFermer, onAjouter }: { offres: OffreVente[]; marge: number | null; onFermer: () => void; onAjouter: (o: OffreVente, p: string, q: number) => void }) {
+  useEffect(() => {
+    const echap = (e: KeyboardEvent) => e.key === "Escape" && onFermer();
+    window.addEventListener("keydown", echap);
+    return () => window.removeEventListener("keydown", echap);
+  }, [onFermer]);
+  const lignes: [string, (o: OffreVente) => React.ReactNode][] = [
+    ["Marque", (o) => o.marque],
+    ["Désignation", (o) => o.designation],
+    ["Magasin", (o) => (o.magasin ? `${o.magasin.disponible} en stock` : "--")],
+    ["Fournisseur", (o) => o.fournisseurs.map((f) => `${f.code} : ${f.delai?.libelle ?? "délai à régler"}`).join(", ") || "--"],
+    ["Achat net HT", (o) => (achatNet(o) ? formatEuros(achatNet(o)!) : "non défini")],
+    ["Vente HT", (o) => (venteHT(o, marge) === null ? "--" : formatEuros(venteHT(o, marge)!))],
+    ["Équivalences", (o) => o.equivalences.join(", ") || "--"],
+  ];
   return (
-    <li className="p-4">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="font-mono text-[15px] font-semibold">{o.reference}</span>
-        <span className="text-sm">{o.designation}</span>
-        {o.lien === "exacte" && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-700">Référence demandée</span>}
-        {o.equivalentDe && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-xs text-sky-700">Équivalent {o.equivalentDe}</span>}
-      </div>
-      {o.observation && (
-        <p className="mt-1 text-xs font-medium text-red-600">
-          {o.observation.charAt(0) + o.observation.slice(1).toLowerCase()}
-          {o.remplacePar && (
-            <>
-              {" "}: remplacée par{" "}
-              <button type="button" onClick={() => onChercher(o.remplacePar!)} className="font-mono underline">
-                {o.remplacePar}
-              </button>
-            </>
-          )}
-        </p>
-      )}
-      <div className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm">
-        {m && (
-          <Offre
-            nom="Magasin"
-            dispo={
-              m.disponible > 0 ? (
-                <span className="font-medium text-emerald-700">{m.disponible} en stock</span>
-              ) : (
-                <span className="text-red-600">Rupture</span>
-              )
-            }
-            detail={
-              m.emplacement ? (
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3 w-3" /> {m.emplacement}
-                </span>
-              ) : (
-                <span title="Casier non renseigné sur la fiche article">Casier : —</span>
-              )
-            }
-            prix={
-              <>
-                <span className="text-xs text-slate-500">Achat net {m.prixAchatHT ? formatEuros(m.prixAchatHT) : "inconnu"}</span>
-                <span className="font-semibold">{vente === null ? <span className="font-normal text-slate-400">marge à choisir</span> : `${formatEuros(vente)} HT`}</span>
-              </>
-            }
-            bouton={m.disponible > 0 ? { libelle: "Ajouter", action: () => onAjouter(o, "STOCK") } : null}
-            auPanier={auPanier("STOCK")}
-          />
-        )}
-        {o.fournisseurs.map((f) => (
-          <Offre
-            key={f.code}
-            nom={PROVENANCES[f.code] ?? f.code}
-            dispo={
-              f.quantite === null ? (
-                <span className="text-slate-400">Stock non connecté</span>
-              ) : f.quantite > 0 ? (
-                <span className="font-medium text-emerald-700">{f.quantite} en stock</span>
-              ) : (
-                <span className="text-red-600">Rupture</span>
-              )
-            }
-            detail="Délai : à demander"
-            prix={
-              <>
-                <span className="text-xs text-slate-500">Tarif {formatEuros(f.tarifHT)}</span>
-                <span className="text-xs text-amber-700">avant votre remise</span>
-              </>
-            }
-            bouton={{ libelle: "Ajouter", action: () => onAjouter(o, f.code) }}
-            auPanier={auPanier(f.code)}
-          />
-        ))}
-      </div>
-    </li>
-  );
-}
-
-function Offre({
-  nom,
-  dispo,
-  detail,
-  prix,
-  bouton,
-  auPanier,
-}: {
-  nom: string;
-  dispo: React.ReactNode;
-  detail: React.ReactNode;
-  prix: React.ReactNode;
-  bouton: { libelle: string; action: () => void } | null;
-  auPanier: number;
-}) {
-  return (
-    <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5 sm:grid-cols-[4.5rem_8rem_minmax(0,1fr)_8.5rem_7rem]">
-      <span className="font-medium">{nom}</span>
-      <span className="max-sm:text-right">{dispo}</span>
-      <span className="text-xs text-slate-500">{detail}</span>
-      <span className="flex flex-col text-right tabular-nums">{prix}</span>
-      <span className="text-right max-sm:col-span-2">
-        {bouton && (
-          <button type="button" onClick={bouton.action} className={`${auPanier ? "btn-secondaire" : "btn-primaire"} h-8 px-3 text-xs`} aria-label={`Ajouter au panier, ${nom}`}>
-            <Plus className="h-3.5 w-3.5" /> {auPanier ? `${auPanier} au panier` : bouton.libelle}
+    <div className="fixed inset-0 z-50 grid place-items-center p-4">
+      <div className="absolute inset-0 bg-marine-950/50" onClick={onFermer} />
+      <div role="dialog" aria-modal="true" aria-label="Comparer les pièces" className="relative max-h-full w-full max-w-5xl overflow-auto rounded-xl bg-white p-5 shadow-flottant">
+        <div className="mb-3 flex items-center justify-between">
+          <h2>Comparer {offres.length} pièces</h2>
+          <button type="button" autoFocus onClick={onFermer} aria-label="Fermer" className="rounded p-1 text-slate-500 hover:bg-slate-100">
+            <X className="h-5 w-5" />
           </button>
-        )}
-      </span>
-    </div>
-  );
-}
-
-function LignePanierVue({ l, onModifier, onRetirer }: { l: LignePanier; onModifier: (c: Partial<LignePanier>) => void; onRetirer: () => void }) {
-  const [achat, setAchat] = useState(l.prixAchatHT ? (l.prixAchatHT / 100).toFixed(2).replace(".", ",") : "");
-  const vente = prixVente(l);
-  return (
-    <li className="space-y-2 py-3 text-sm">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-mono text-[13px] font-semibold">{l.reference}</p>
-          <p className="truncate text-xs text-slate-500" title={l.designation}>
-            {PROVENANCES[l.provenance] ?? l.provenance} · {l.designation}
-          </p>
         </div>
-        <button type="button" onClick={onRetirer} aria-label={`Retirer ${l.reference}`} className="shrink-0 rounded p-1 text-slate-400 hover:text-red-600">
-          <Trash2 className="h-4 w-4" />
-        </button>
-      </div>
-      <div className="grid grid-cols-[3.5rem_5.5rem_1fr] gap-2">
-        <label className="text-[11px] text-slate-500">
-          Qté
-          <input type="number" min={1} value={l.quantite} onChange={(e) => onModifier({ quantite: Math.max(1, Math.floor(Number(e.target.value)) || 1) })} className="input h-8 px-2" />
-        </label>
-        <label className="text-[11px] text-slate-500">
-          Prix net HT
-          <input
-            inputMode="decimal"
-            value={achat}
-            placeholder="à saisir"
-            onChange={(e) => {
-              setAchat(e.target.value);
-              const n = Number(e.target.value.replace(/\s/g, "").replace(",", "."));
-              onModifier({ prixAchatHT: e.target.value.trim() && Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null });
-            }}
-            className={`input h-8 px-2 ${l.prixAchatHT ? "" : "border-amber-400"}`}
-          />
-        </label>
-        <label className="text-[11px] text-slate-500">
-          Marge
-          <select value={l.coefficient ?? ""} onChange={(e) => onModifier({ coefficient: Number(e.target.value) || null })} className={`input h-8 px-2 ${vente === null && !l.coefficient ? "border-amber-400" : ""}`}>
-            <option value="">{l.prixVenteFiche ? "Prix de la fiche" : "Choisir…"}</option>
-            {COEFFICIENTS.map((c) => (
-              <option key={c} value={c}>
-                {libelleCoefficient(c)}
-              </option>
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr>
+              <th />
+              {offres.map((o) => (
+                <th key={o.cle} className="min-w-[9rem] px-3 py-2 font-mono text-red-700">
+                  {o.reference}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {lignes.map(([t, rendu]) => (
+              <tr key={t} className="border-t border-slate-200 align-top">
+                <th className="whitespace-nowrap py-2 pr-3 text-xs font-medium text-slate-500">{t}</th>
+                {offres.map((o) => (
+                  <td key={o.cle} className="px-3 py-2">
+                    {rendu(o)}
+                  </td>
+                ))}
+              </tr>
             ))}
-          </select>
-        </label>
+            <tr className="border-t border-slate-200">
+              <th />
+              {offres.map((o) => {
+                const p = enStock(o) ? "STOCK" : o.fournisseurs[0]?.code;
+                return (
+                  <td key={o.cle} className="px-3 py-3">
+                    {p && (
+                      <button type="button" onClick={() => (onAjouter(o, p, 1), onFermer())} className="h-8 rounded bg-red-700 px-3 text-xs font-semibold text-white hover:bg-red-800">
+                        Ajouter
+                      </button>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          </tbody>
+        </table>
       </div>
-      <div className="flex justify-between text-xs">
-        <span className="text-slate-500">
-          {l.disponible !== null && l.quantite > l.disponible ? (
-            <span className="text-red-600">Seulement {l.disponible} en stock</span>
-          ) : l.provenance !== "STOCK" && l.tarifHT ? (
-            `Tarif avant remise : ${formatEuros(l.tarifHT)}`
-          ) : (
-            ""
-          )}
-        </span>
-        <span className="font-semibold tabular-nums">{vente === null ? "—" : `${formatEuros(vente * l.quantite)} HT`}</span>
-      </div>
-    </li>
+    </div>
   );
 }

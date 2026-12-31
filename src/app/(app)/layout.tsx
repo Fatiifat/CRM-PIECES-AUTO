@@ -77,7 +77,7 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
             </Link>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 md:p-6 lg:p-8">{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 has-[[data-pleine-largeur]]:max-w-none p-4 md:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   );
