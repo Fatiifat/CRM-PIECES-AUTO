@@ -12,6 +12,17 @@ set -euo pipefail
 ICI="$(cd "$(dirname "$0")" && pwd)"
 RACINE=/srv/crm
 
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a # aucune question pendant l'installation
+
+echo "== Heure de Paris et réserve de mémoire (2 Go, pour la construction des nouvelles versions)"
+timedatectl set-timezone Europe/Paris
+if [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+swapon -a
 echo "== Mises à jour et outils"
 apt-get update
 apt-get -y upgrade
