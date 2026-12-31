@@ -24,7 +24,7 @@ export default async function NouveauClient({
           <h2 className="mb-3">Véhicule (facultatif)</h2>
           <ChampsVehicule />
         </section>
-        <button className="btn-primaire">{retour === "devis" ? "Créer et faire le devis" : "Créer le client"}</button>
+        <button className="btn-primaire">{retour === "devis" ? "Créer et faire le devis" : retour === "vente" ? "Créer et continuer la vente" : "Créer le client"}</button>
       </form>
     </div>
   );

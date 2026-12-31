@@ -15,6 +15,7 @@ import {
   Receipt,
   RotateCcw,
   ScanLine,
+  ShoppingBag,
   ShoppingCart,
   Truck,
   Undo2,
@@ -32,6 +33,7 @@ export const GROUPES: { titre: string; liens: Lien[] }[] = [
   {
     titre: "Commercial",
     liens: [
+      { href: "/vente", label: "Nouvelle vente", icone: ShoppingBag },
       { href: "/commandes", label: "Commandes", icone: ShoppingCart },
       { href: "/livraisons", label: "Livraisons", icone: Truck, compteur: "aLivrer" },
       { href: "/devis", label: "Devis", icone: FileText },

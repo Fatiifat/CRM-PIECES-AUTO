@@ -40,6 +40,7 @@ export async function creerClientAction(fd: FormData) {
   }
   // Retour direct vers le nouveau devis si on venait de là
   if (texte(fd, "retour") === "devis") redirect(`/devis/nouveau?clientId=${id}`);
+  if (texte(fd, "retour") === "vente") redirect(`/vente?clientId=${id}`);
   succes(`/clients/${id}`, "Client créé.");
 }
 
