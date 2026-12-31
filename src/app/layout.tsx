@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Playfair_Display } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { BOUTIQUE } from "@/config/boutique";
 
-const texte = Inter({ subsets: ["latin"], variable: "--police-texte", display: "swap" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--police-mono", display: "swap" });
-const titre = Playfair_Display({ subsets: ["latin"], variable: "--police-titre", display: "swap", weight: ["600", "700"] });
+const texte = localFont({ src: "../polices/inter.woff2", weight: "100 900", variable: "--police-texte", display: "swap" });
+const mono = localFont({ src: "../polices/jetbrains-mono.woff2", weight: "100 800", variable: "--police-mono", display: "swap" });
+const titre = localFont({ src: "../polices/playfair-display.woff2", weight: "600 700", variable: "--police-titre", display: "swap", adjustFontFallback: "Times New Roman" });
 
 export const metadata: Metadata = {
   title: BOUTIQUE.nom,
