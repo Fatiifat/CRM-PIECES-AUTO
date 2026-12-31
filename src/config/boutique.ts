@@ -5,7 +5,7 @@ export const BOUTIQUE = {
   codePostal: "59200",
   ville: "Tourcoing",
   telephone: "03 65 67 80 01",
-  email: "piecesautotourcoing59200@gmail.com",
+  email: "magasintourcoing@gmail.com",
   siret: "999 741 549 00011",
   tvaIntra: "FR82999741549",
   formeJuridique: "SAS au capital de 1 000 €", // source : Annuaire des Entreprises (INPI / RNE), décembre 2026
